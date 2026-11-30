@@ -31,6 +31,7 @@ class WPML {
 		}
 
 		add_filter( 'slim_seo_redirection_home_url', [ HelpersData::class, 'multilanguage_home_url' ], 10, 2 );
+		add_filter( 'slim_seo_primary_term_id', [ $this, 'translate_primary_term_id' ], 10, 3 );
 	}
 
 	private function get_post_translations( WP_Post $post ): array {
@@ -151,5 +152,28 @@ class WPML {
 		unset( $query->query_vars['ss_sitemap'] );
 		$query->set_404();
 		status_header( 404 );
+	}
+
+	public function translate_primary_term_id( int $term_id, int $post_id, string $taxonomy ): int {
+		if ( ! $term_id || ! $post_id ) {
+			return $term_id;
+		}
+
+		$post_type = get_post_type( $post_id );
+		if ( ! $post_type ) {
+			return $term_id;
+		}
+
+		$language = apply_filters( 'wpml_element_language_code', null, [
+			'element_id'   => $post_id,
+			'element_type' => $post_type,
+		] );
+		if ( ! $language ) {
+			return $term_id;
+		}
+
+		$translated_id = apply_filters( 'wpml_object_id', $term_id, $taxonomy, true, $language );
+
+		return $translated_id ? (int) $translated_id : $term_id;
 	}
 }
