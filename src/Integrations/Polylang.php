@@ -16,6 +16,7 @@ class Polylang {
 		$this->setup_sitemap_hooks();
 		add_filter( 'slim_seo_sitemap_post_type_query_args', [ $this, 'query_all_translations' ] );
 		add_filter( 'slim_seo_sitemap_post_ignore', [ $this, 'ignore_translations' ], 10, 2 );
+		add_filter( 'slim_seo_primary_term_id', [ $this, 'translate_primary_term_id' ], 10, 2 );
 		add_action( 'slim_seo_settings_enqueue', [ $this, 'add_language_for_js' ] );
 
 		// Translate only content fields. Never register API keys, code snippets or features: Polylang shows them in plain text and changes them per language.
@@ -132,5 +133,20 @@ class Polylang {
 
 	private function get_admin_language(): string {
 		return PLL()->filter_lang ? PLL()->filter_lang->slug : '';
+	}
+
+	public function translate_primary_term_id( int $term_id, int $post_id ): int {
+		if ( ! $term_id || ! $post_id ) {
+			return $term_id;
+		}
+
+		$language = pll_get_post_language( $post_id );
+		if ( ! $language ) {
+			return $term_id;
+		}
+
+		$translated_id = pll_get_term( $term_id, $language );
+
+		return $translated_id ? (int) $translated_id : $term_id;
 	}
 }
