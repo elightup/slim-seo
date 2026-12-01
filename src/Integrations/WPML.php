@@ -176,8 +176,9 @@ class WPML {
 			'element_id'   => $post_id,
 			'element_type' => $post_type,
 		] );
-		$translated = $language ? (int) apply_filters( 'wpml_object_id', $term_id, $taxonomy, false, $language ) : $term_id;
+		$translated = $language ? (int) apply_filters( 'wpml_object_id', $term_id, $taxonomy, false, $language ) : 0;
+		$translated = $translated ?: $term_id;
 
-		return $translated && has_term( $translated, $taxonomy, $post_id ) ? $translated : 0;
+		return has_term( $translated, $taxonomy, $post_id ) ? $translated : 0;
 	}
 }

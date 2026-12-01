@@ -147,9 +147,10 @@ class Polylang {
 		}
 
 		$language   = pll_get_post_language( $post_id );
-		$translated = $language ? (int) pll_get_term( $term_id, $language ) : $term_id;
+		$translated = $language ? (int) pll_get_term( $term_id, $language ) : 0;
+		$translated = $translated ?: $term_id;
 
-		return $translated && has_term( $translated, $taxonomy, $post_id ) ? $translated : 0;
+		return has_term( $translated, $taxonomy, $post_id ) ? $translated : 0;
 	}
 
 	private function get_source_primary_term_id( int $post_id, string $taxonomy ): int {
