@@ -156,11 +156,7 @@ class WPML {
 	}
 
 	public function translate_primary_term_id( int $term_id, int $post_id, string $taxonomy ): int {
-		if ( ! $post_id ) {
-			return $term_id;
-		}
-
-		$post_type = get_post_type( $post_id );
+		$post_type = $post_id ? get_post_type( $post_id ) : '';
 		if ( ! $post_type ) {
 			return $term_id;
 		}
@@ -184,8 +180,6 @@ class WPML {
 			return $term_id;
 		}
 
-		$translated_id = apply_filters( 'wpml_object_id', $term_id, $taxonomy, true, $language );
-
-		return $translated_id ? (int) $translated_id : $term_id;
+		return (int) apply_filters( 'wpml_object_id', $term_id, $taxonomy, true, $language ) ?: $term_id;
 	}
 }

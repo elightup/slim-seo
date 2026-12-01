@@ -142,10 +142,7 @@ class Polylang {
 		}
 
 		if ( ! $term_id ) {
-			$original_id = (int) pll_get_post( $post_id, pll_default_language() );
-			if ( $original_id && $original_id !== $post_id ) {
-				$term_id = (int) get_post_meta( $original_id, PrimaryTerm::META_PREFIX . $taxonomy, true );
-			}
+			$term_id = $this->get_source_primary_term_id( $post_id, $taxonomy );
 		}
 
 		if ( ! $term_id ) {
@@ -157,8 +154,31 @@ class Polylang {
 			return $term_id;
 		}
 
-		$translated_id = pll_get_term( $term_id, $language );
+		return (int) pll_get_term( $term_id, $language ) ?: $term_id;
+	}
 
-		return $translated_id ? (int) $translated_id : $term_id;
+	private function get_source_primary_term_id( int $post_id, string $taxonomy ): int {
+		$translations = pll_get_post_translations( $post_id );
+		if ( ! $translations ) {
+			return 0;
+		}
+
+		$default_lang = pll_default_language();
+		if ( isset( $translations[ $default_lang ] ) ) {
+			$translations = [ $default_lang => $translations[ $default_lang ] ] + $translations;
+		}
+
+		$meta_key = PrimaryTerm::META_PREFIX . $taxonomy;
+		foreach ( $translations as $translated_post_id ) {
+			if ( $translated_post_id === $post_id ) {
+				continue;
+			}
+			$term_id = (int) get_post_meta( $translated_post_id, $meta_key, true );
+			if ( $term_id ) {
+				return $term_id;
+			}
+		}
+
+		return 0;
 	}
 }
