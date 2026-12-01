@@ -12,6 +12,7 @@ use WP_Term;
 use WP_Query;
 use WPML\Settings\LanguageNegotiation;
 use SlimSEO\Helpers\Data as HelpersData;
+use SlimSEO\PrimaryTerm;
 
 class WPML {
 	use MultilingualSitemapTrait;
@@ -31,6 +32,7 @@ class WPML {
 		}
 
 		add_filter( 'slim_seo_redirection_home_url', [ HelpersData::class, 'multilanguage_home_url' ], 10, 2 );
+		add_filter( 'slim_seo_primary_term_id', [ $this, 'translate_primary_term_id' ], 10, 3 );
 	}
 
 	private function get_post_translations( WP_Post $post ): array {
@@ -151,5 +153,32 @@ class WPML {
 		unset( $query->query_vars['ss_sitemap'] );
 		$query->set_404();
 		status_header( 404 );
+	}
+
+	public function translate_primary_term_id( int $term_id, int $post_id, string $taxonomy ): int {
+		$post_type = $post_id ? get_post_type( $post_id ) : '';
+		if ( ! $post_type ) {
+			return $term_id;
+		}
+
+		if ( ! $term_id ) {
+			$original_id = (int) apply_filters( 'wpml_original_element_id', null, $post_id, 'post_' . $post_type );
+			if ( $original_id && $original_id !== $post_id ) {
+				$term_id = (int) get_post_meta( $original_id, PrimaryTerm::META_PREFIX . $taxonomy, true );
+			}
+		}
+
+		if ( ! $term_id ) {
+			return 0;
+		}
+
+		$language   = apply_filters( 'wpml_element_language_code', null, [
+			'element_id'   => $post_id,
+			'element_type' => $post_type,
+		] );
+		$translated = $language ? (int) apply_filters( 'wpml_object_id', $term_id, $taxonomy, false, $language ) : 0;
+		$translated = $translated ?: $term_id;
+
+		return has_term( $translated, $taxonomy, $post_id ) ? $translated : 0;
 	}
 }

@@ -2,6 +2,7 @@
 namespace SlimSEO\Integrations;
 
 use PLL_Language;
+use SlimSEO\PrimaryTerm;
 use WP_Post;
 use WP_Term;
 
@@ -16,6 +17,7 @@ class Polylang {
 		$this->setup_sitemap_hooks();
 		add_filter( 'slim_seo_sitemap_post_type_query_args', [ $this, 'query_all_translations' ] );
 		add_filter( 'slim_seo_sitemap_post_ignore', [ $this, 'ignore_translations' ], 10, 2 );
+		add_filter( 'slim_seo_primary_term_id', [ $this, 'translate_primary_term_id' ], 10, 3 );
 		add_action( 'slim_seo_settings_enqueue', [ $this, 'add_language_for_js' ] );
 
 		// Translate only content fields. Never register API keys, code snippets or features: Polylang shows them in plain text and changes them per language.
@@ -132,5 +134,47 @@ class Polylang {
 
 	private function get_admin_language(): string {
 		return PLL()->filter_lang ? PLL()->filter_lang->slug : '';
+	}
+
+	public function translate_primary_term_id( int $term_id, int $post_id, string $taxonomy ): int {
+		if ( ! $post_id ) {
+			return $term_id;
+		}
+
+		$term_id = $term_id ?: $this->get_source_primary_term_id( $post_id, $taxonomy );
+		if ( ! $term_id ) {
+			return 0;
+		}
+
+		$language   = pll_get_post_language( $post_id );
+		$translated = $language ? (int) pll_get_term( $term_id, $language ) : 0;
+		$translated = $translated ?: $term_id;
+
+		return has_term( $translated, $taxonomy, $post_id ) ? $translated : 0;
+	}
+
+	private function get_source_primary_term_id( int $post_id, string $taxonomy ): int {
+		$translations = pll_get_post_translations( $post_id );
+		if ( ! $translations ) {
+			return 0;
+		}
+
+		$default_lang = pll_default_language();
+		if ( isset( $translations[ $default_lang ] ) ) {
+			$translations = [ $default_lang => $translations[ $default_lang ] ] + $translations;
+		}
+
+		$meta_key = PrimaryTerm::META_PREFIX . $taxonomy;
+		foreach ( $translations as $translated_post_id ) {
+			if ( $translated_post_id === $post_id ) {
+				continue;
+			}
+			$term_id = (int) get_post_meta( $translated_post_id, $meta_key, true );
+			if ( $term_id ) {
+				return $term_id;
+			}
+		}
+
+		return 0;
 	}
 }

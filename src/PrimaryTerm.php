@@ -220,7 +220,9 @@ class PrimaryTerm {
 	}
 
 	public static function get_primary_term_id( int $post_id, string $taxonomy ): int {
-		return (int) get_post_meta( $post_id, self::META_PREFIX . $taxonomy, true );
+		$term_id = (int) get_post_meta( $post_id, self::META_PREFIX . $taxonomy, true );
+
+		return (int) apply_filters( 'slim_seo_primary_term_id', $term_id, $post_id, $taxonomy );
 	}
 
 	public function can_edit_post( bool $allowed, string $meta_key, int $post_id ): bool {
