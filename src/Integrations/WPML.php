@@ -12,6 +12,7 @@ use WP_Term;
 use WP_Query;
 use WPML\Settings\LanguageNegotiation;
 use SlimSEO\Helpers\Data as HelpersData;
+use SlimSEO\PrimaryTerm;
 
 class WPML {
 	use MultilingualSitemapTrait;
@@ -155,13 +156,24 @@ class WPML {
 	}
 
 	public function translate_primary_term_id( int $term_id, int $post_id, string $taxonomy ): int {
-		if ( ! $term_id || ! $post_id ) {
+		if ( ! $post_id ) {
 			return $term_id;
 		}
 
 		$post_type = get_post_type( $post_id );
 		if ( ! $post_type ) {
 			return $term_id;
+		}
+
+		if ( ! $term_id ) {
+			$original_id = (int) apply_filters( 'wpml_original_element_id', null, $post_id, 'post_' . $post_type );
+			if ( $original_id && $original_id !== $post_id ) {
+				$term_id = (int) get_post_meta( $original_id, PrimaryTerm::META_PREFIX . $taxonomy, true );
+			}
+		}
+
+		if ( ! $term_id ) {
+			return 0;
 		}
 
 		$language = apply_filters( 'wpml_element_language_code', null, [

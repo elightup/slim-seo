@@ -2,6 +2,7 @@
 namespace SlimSEO\Integrations;
 
 use PLL_Language;
+use SlimSEO\PrimaryTerm;
 use WP_Post;
 use WP_Term;
 
@@ -16,7 +17,7 @@ class Polylang {
 		$this->setup_sitemap_hooks();
 		add_filter( 'slim_seo_sitemap_post_type_query_args', [ $this, 'query_all_translations' ] );
 		add_filter( 'slim_seo_sitemap_post_ignore', [ $this, 'ignore_translations' ], 10, 2 );
-		add_filter( 'slim_seo_primary_term_id', [ $this, 'translate_primary_term_id' ], 10, 2 );
+		add_filter( 'slim_seo_primary_term_id', [ $this, 'translate_primary_term_id' ], 10, 3 );
 		add_action( 'slim_seo_settings_enqueue', [ $this, 'add_language_for_js' ] );
 
 		// Translate only content fields. Never register API keys, code snippets or features: Polylang shows them in plain text and changes them per language.
@@ -135,9 +136,20 @@ class Polylang {
 		return PLL()->filter_lang ? PLL()->filter_lang->slug : '';
 	}
 
-	public function translate_primary_term_id( int $term_id, int $post_id ): int {
-		if ( ! $term_id || ! $post_id ) {
+	public function translate_primary_term_id( int $term_id, int $post_id, string $taxonomy ): int {
+		if ( ! $post_id ) {
 			return $term_id;
+		}
+
+		if ( ! $term_id ) {
+			$original_id = (int) pll_get_post( $post_id, pll_default_language() );
+			if ( $original_id && $original_id !== $post_id ) {
+				$term_id = (int) get_post_meta( $original_id, PrimaryTerm::META_PREFIX . $taxonomy, true );
+			}
+		}
+
+		if ( ! $term_id ) {
+			return 0;
 		}
 
 		$language = pll_get_post_language( $post_id );
