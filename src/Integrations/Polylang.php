@@ -141,20 +141,15 @@ class Polylang {
 			return $term_id;
 		}
 
-		if ( ! $term_id ) {
-			$term_id = $this->get_source_primary_term_id( $post_id, $taxonomy );
-		}
-
+		$term_id = $term_id ?: $this->get_source_primary_term_id( $post_id, $taxonomy );
 		if ( ! $term_id ) {
 			return 0;
 		}
 
-		$language = pll_get_post_language( $post_id );
-		if ( ! $language ) {
-			return $term_id;
-		}
+		$language   = pll_get_post_language( $post_id );
+		$translated = $language ? (int) pll_get_term( $term_id, $language ) : $term_id;
 
-		return (int) pll_get_term( $term_id, $language ) ?: $term_id;
+		return $translated && has_term( $translated, $taxonomy, $post_id ) ? $translated : 0;
 	}
 
 	private function get_source_primary_term_id( int $post_id, string $taxonomy ): int {

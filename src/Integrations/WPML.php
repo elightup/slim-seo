@@ -172,14 +172,12 @@ class WPML {
 			return 0;
 		}
 
-		$language = apply_filters( 'wpml_element_language_code', null, [
+		$language   = apply_filters( 'wpml_element_language_code', null, [
 			'element_id'   => $post_id,
 			'element_type' => $post_type,
 		] );
-		if ( ! $language ) {
-			return $term_id;
-		}
+		$translated = $language ? (int) apply_filters( 'wpml_object_id', $term_id, $taxonomy, false, $language ) : $term_id;
 
-		return (int) apply_filters( 'wpml_object_id', $term_id, $taxonomy, true, $language ) ?: $term_id;
+		return $translated && has_term( $translated, $taxonomy, $post_id ) ? $translated : 0;
 	}
 }
