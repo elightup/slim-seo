@@ -30,7 +30,8 @@
   },
   "config": {
     "allow-plugins": true,
-    "sort-packages": true
+    "sort-packages": true,
+    "vendor-dir": "lib"
   },
   "scripts": {
     "phpcs": "phpcs --standard=phpcs.xml",

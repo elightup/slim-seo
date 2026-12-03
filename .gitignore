@@ -6,7 +6,7 @@ Thumbs.db
 .cursor
 
 node_modules
-vendor
+/lib
 *.LICENSE.txt
 
 css/admin-columns.css
