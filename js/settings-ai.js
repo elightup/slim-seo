@@ -124,7 +124,7 @@
 		const rowClassName = level === 'ERROR' ? 'ss-danger' : level === 'OK' ? 'ss-success' : level === 'SKIP' ? 'ss-warning' : '';
 		const tableRow = document.createElement( 'tr' );
 		tableRow.className = rowClassName;
-		[ entry.time, level, entry.ref, entry.message ].forEach( columnValue => {
+		[ entry.time, bulk.levels[ level ] || level, entry.ref, entry.message ].forEach( columnValue => {
 			const tableCell = document.createElement( 'td' );
 			tableCell.textContent = columnValue || '';
 			tableRow.appendChild( tableCell );

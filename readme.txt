@@ -125,7 +125,7 @@ Before installing, please note that the plugin requires PHP >= 7.4.
 2. Search for "Slim SEO".
 3. Install and activate the plugin.
 
-That's all. The plugin doesn't have any settings page. Everything is done automatically.
+That's all. The plugin works automatically with sensible defaults, so you don't need to configure anything. If you want to change features or settings, go to Settings > Slim SEO.
 
 == Frequently Asked Questions ==
 
