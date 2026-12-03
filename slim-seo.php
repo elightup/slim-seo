@@ -37,7 +37,7 @@ define( 'SLIM_SEO_DELETE_404_LOGS_ACTION', 'delete_404_logs' );
 define( 'SLIM_SEO_VER', '4.11.7' );
 define( 'SLIM_SEO_DB_VER', 2 );
 
-require __DIR__ . '/vendor/autoload.php';
+require __DIR__ . '/lib/autoload.php';
 
 new Activator( __FILE__ );
 new Deactivator( __FILE__ );
