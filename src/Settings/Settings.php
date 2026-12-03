@@ -82,6 +82,12 @@ class Settings {
 				'started'  => __( 'Started generation', 'slim-seo' ),
 				/* translators: %1$d: number of generated items, %2$d: number of skipped items, %3$d: number of errors */
 				'summary'  => __( 'Processed: %1$d, skipped: %2$d, errors: %3$d', 'slim-seo' ),
+				'levels'   => [
+					'INFO'  => _x( 'Info', 'Bulk generation log status', 'slim-seo' ),
+					'OK'    => _x( 'OK', 'Bulk generation log status', 'slim-seo' ),
+					'SKIP'  => _x( 'Skipped', 'Bulk generation log status', 'slim-seo' ),
+					'ERROR' => _x( 'Error', 'Bulk generation log status', 'slim-seo' ),
+				],
 			],
 		] );
 
