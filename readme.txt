@@ -5,7 +5,7 @@ Tags: seo, schema, xml sitemap, redirection, header
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 4.11.7
+Stable tag: 4.11.8
 License: GPL v3
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
 
@@ -184,6 +184,11 @@ Please report security bugs found in the source code of the Slim SEO plugin thro
 == Upgrade Notice ==
 
 == Changelog ==
+
+= 4.11.8 - 2026-12-08 =
+
+- Fix primary term not synced and translated for translated posts in WPML and Polylang (#306)
+- Fix translation issues: plural forms in redirect pagination, untranslated status labels in the bulk AI log, and untranslated texts on the settings page and post meta box
 
 = 4.11.7 - 2026-11-28 =
 

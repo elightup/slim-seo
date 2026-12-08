@@ -1,3 +1,8 @@
+### 4.11.8 - 2026-12-08
+
+- Fix primary term not synced and translated for translated posts in WPML and Polylang (#306)
+- Fix translation issues: plural forms in redirect pagination, untranslated status labels in the bulk AI log, and untranslated texts on the settings page and post meta box
+
 ### 4.11.7 - 2026-11-28
 
 - Fix shortcodes from untrusted content running in meta tags (#304)
