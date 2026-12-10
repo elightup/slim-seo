@@ -150,6 +150,18 @@ const Update = ( { redirectToEdit = {}, children, linkClassName, callback, preOp
 							</label>
 						</div>
 
+						{
+							!!redirect.ignoreParameters && redirect.type != 410 && redirect.condition !== 'regex' &&
+							<div className='ssr-modal-field ssr-sub-field'>
+								<label className='ss-toggle'>
+									<input type='checkbox' value='1' checked={ !!redirect.passParameters } onChange={ handleChange( 'passParameters' ) } />
+									<div className='ss-toggle__switch'></div>
+									<span className='ss-toggle__label'>{ __( 'Pass query string parameters to the destination URL', 'slim-seo' ) }</span>
+								</label>
+								<p className='description'><small>{ __( 'Keep query string parameters such as UTM tags when redirecting.', 'slim-seo' ) }</small></p>
+							</div>
+						}
+
 						<div className='ssr-modal-field'>
 							<label className='ss-toggle'>
 								<input type='checkbox' value='1' checked={ !!redirect.enable } onChange={ handleChange( 'enable' ) } />

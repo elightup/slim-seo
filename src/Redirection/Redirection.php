@@ -110,10 +110,37 @@ class Redirection {
 
 			$to = Helper::url_valid( $to ) ? $to : Helper::home_url( $to );
 
+			if ( Helper::can_pass_parameters( $redirect ) ) {
+				$to = $this->pass_query_parameters( $to );
+			}
+
 			// phpcs:ignore
 			wp_redirect( $to, $status, 'Slim SEO' );
 			exit();
 		}
+	}
+
+	private function pass_query_parameters( string $to ): string {
+		$query = (string) wp_parse_url( $_SERVER['REQUEST_URI'] ?? '', PHP_URL_QUERY ); // @phpcs:ignore.
+
+		// Keep the raw "name=value" pairs, so parameter names and encoding are passed as is.
+		// Skip parameters that are already defined in the destination URL.
+		wp_parse_str( (string) wp_parse_url( $to, PHP_URL_QUERY ), $to_params );
+
+		$pairs = array_filter( explode( '&', $query ), function ( string $pair ) use ( $to_params ): bool {
+			wp_parse_str( $pair, $param );
+			return $param && ! array_intersect_key( $param, $to_params );
+		} );
+
+		if ( ! $pairs ) {
+			return $to;
+		}
+
+		$parts     = explode( '#', $to, 2 );
+		$parts[0]  = rtrim( $parts[0], '?&' );
+		$parts[0] .= ( str_contains( $parts[0], '?' ) ? '&' : '?' ) . implode( '&', $pairs );
+
+		return implode( '#', $parts );
 	}
 
 	public function redirect_www() {

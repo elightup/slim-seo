@@ -89,6 +89,7 @@ class Post {
 		$redirect['note']             = sanitize_text_field( $redirect['note'] );
 		$redirect['enable']           = (int) ! empty( $redirect['enable'] );
 		$redirect['ignoreParameters'] = (int) ! empty( $redirect['ignoreParameters'] );
+		$redirect['passParameters']   = (int) ! empty( $redirect['passParameters'] );
 
 		$old_redirect   = $this->db_redirects->find_by_from_url( Helper::normalize_url( $redirect['from'], false ) );
 		$redirect['id'] = $old_redirect['id'] ?? '';

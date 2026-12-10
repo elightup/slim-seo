@@ -112,6 +112,7 @@ class SEOPress extends Source {
 				'note'             => '',
 				'enable'           => get_post_meta( $post->ID, '_seopress_redirections_enabled', true ) && 'publish' === $post->post_status ? 1 : 0,
 				'ignoreParameters' => 'exact_match' === $redirections_param ? 0 : 1,
+				'passParameters'   => 'with_ignored_param' === $redirections_param ? 1 : 0,
 			];
 
 			$db_redirects->update( $redirect );

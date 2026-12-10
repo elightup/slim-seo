@@ -31,6 +31,8 @@ class Redirects {
 
 		unset( $redirect['id'] );
 
+		$redirect['passParameters'] = (int) Helper::can_pass_parameters( $redirect );
+
 		if ( $is_new ) {
 			$this->redirects = [ $id => $redirect ] + $this->redirects;
 		} else {
