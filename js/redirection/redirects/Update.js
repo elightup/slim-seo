@@ -24,6 +24,11 @@ const Update = ( { redirectToEdit = {}, children, linkClassName, callback, preOp
 	const updateRedirect = () => {
 		setWarningMessage( '' );
 
+		// Keep the list in sync with the saved value: parameters are passed only when they are ignored, and not for regex and 410 redirects.
+		if ( !redirect.ignoreParameters || redirect.type == 410 || redirect.condition === 'regex' ) {
+			redirect.passParameters = 0;
+		}
+
 		fetcher( 'update_redirect', { redirect }, 'POST' ).then( id => {
 			if ( preOpenModal ) {
 				window.location = SSRedirection.settingsURL;

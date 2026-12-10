@@ -102,7 +102,7 @@ class ExportImport extends Base {
 			$values = str_getcsv( $rows[ $i ], ',', '"', '\\' );
 
 			// Skip invalid rows. The "Pass Parameters" column is optional.
-			if ( count( $values ) < 7 ) {
+			if ( ! in_array( count( $values ), [ 7, 8 ], true ) ) {
 				continue;
 			}
 
@@ -115,7 +115,7 @@ class ExportImport extends Base {
 				'enable',
 				'ignoreParameters',
 				'passParameters',
-			], array_slice( array_pad( $values, 8, '0' ), 0, 8 ) );
+			], array_pad( $values, 8, '0' ) );
 
 			if ( $this->db_redirects->exists( $redirect['from'] ) ) {
 				continue;
