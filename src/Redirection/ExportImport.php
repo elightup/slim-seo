@@ -102,7 +102,7 @@ class ExportImport extends Base {
 			$values = str_getcsv( $rows[ $i ], ',', '"', '\\' );
 
 			// Skip invalid rows. The "Pass Parameters" column is optional.
-			if ( ! in_array( count( $values ), [ 7, 8 ], true ) ) {
+			if ( count( $values ) < 7 || count( $values ) > count( $header ) ) {
 				continue;
 			}
 
