@@ -165,7 +165,6 @@ class Helper {
 
 	public static function can_pass_parameters( array $redirect ): bool {
 		return ! empty( $redirect['passParameters'] )
-			&& ! empty( $redirect['ignoreParameters'] )
 			&& 'regex' !== ( $redirect['condition'] ?? '' )
 			&& 410 !== (int) ( $redirect['type'] ?? 0 );
 	}
