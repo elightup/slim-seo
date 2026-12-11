@@ -12,6 +12,7 @@ const Update = ( { redirectToEdit = {}, children, linkClassName, callback, preOp
 	const [ showModal, setShowModal ] = useState( false );
 	const { result: redirects, mutate } = useApi( 'redirects', {}, { returnMutate: true } );
 
+	const canPassParameters = !!redirect.ignoreParameters && redirect.type != 410 && redirect.condition !== 'regex';
 	const title = redirect.id ? __( 'Update Redirect', 'slim-seo' ) : __( 'Add Redirect', 'slim-seo' );
 
 	const openModal = e => {
@@ -23,6 +24,11 @@ const Update = ( { redirectToEdit = {}, children, linkClassName, callback, preOp
 
 	const updateRedirect = () => {
 		setWarningMessage( '' );
+
+		// Keep the list in sync with the saved value.
+		if ( !canPassParameters ) {
+			redirect.passParameters = 0;
+		}
 
 		fetcher( 'update_redirect', { redirect }, 'POST' ).then( id => {
 			if ( preOpenModal ) {
@@ -149,6 +155,18 @@ const Update = ( { redirectToEdit = {}, children, linkClassName, callback, preOp
 								<span className='ss-toggle__label'>{ __( 'Ignore query string parameters', 'slim-seo' ) }</span>
 							</label>
 						</div>
+
+						{
+							canPassParameters &&
+							<div className='ssr-modal-field ssr-sub-field'>
+								<label className='ss-toggle'>
+									<input type='checkbox' value='1' checked={ !!redirect.passParameters } onChange={ handleChange( 'passParameters' ) } />
+									<div className='ss-toggle__switch'></div>
+									<span className='ss-toggle__label'>{ __( 'Pass query string parameters to the destination URL', 'slim-seo' ) }</span>
+								</label>
+								<p className='description'><small>{ __( 'Keep query string parameters such as UTM tags when redirecting.', 'slim-seo' ) }</small></p>
+							</div>
+						}
 
 						<div className='ssr-modal-field'>
 							<label className='ss-toggle'>

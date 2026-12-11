@@ -22,7 +22,7 @@ const Sample = () => {
 
 	return (
 		<div className='ss-redirect-import-instructions'>
-			<p>{ __( 'Your CSV must have a header row and exactly 7 columns in this order:', 'slim-seo' ) }</p>
+			<p>{ __( 'Your CSV must have a header row and 8 columns in this order (the last column is optional):', 'slim-seo' ) }</p>
 			<table>
 				<thead>
 					<tr>
@@ -33,6 +33,7 @@ const Sample = () => {
 						<th>{ __( 'Note', 'slim-seo' ) }</th>
 						<th>{ __( 'Enable', 'slim-seo' ) }</th>
 						<th>{ __( 'Ignore Parameters', 'slim-seo' ) }</th>
+						<th>{ __( 'Pass Parameters', 'slim-seo' ) }</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -46,6 +47,7 @@ const Sample = () => {
 								<td>{ row[4] }</td>
 								<td>{ row[5] }</td>
 								<td>{ row[6] }</td>
+								<td>{ row[7] }</td>
 							</tr>
 						) )
 					}

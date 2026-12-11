@@ -57,6 +57,7 @@ class ExportImport extends Base {
 				$redirect['note'],
 				$redirect['enable'],
 				$redirect['ignoreParameters'],
+				$redirect['passParameters'] ?? 0,
 			];
 		}
 
@@ -83,9 +84,9 @@ class ExportImport extends Base {
 		 * Return if
 		 *  1. $header is empty
 		 *  2. $header is not array
-		 *  3. $header does not have 7 fields
+		 *  3. $header does not have 7 or 8 fields (the "Pass Parameters" column is optional)
 		 */
-		if ( empty( $header ) || ! is_array( $header ) || 7 !== count( $header ) ) {
+		if ( empty( $header ) || ! is_array( $header ) || ! in_array( count( $header ), [ 7, 8 ], true ) ) {
 			return false;
 		}
 
@@ -98,6 +99,13 @@ class ExportImport extends Base {
 				continue;
 			}
 
+			$values = str_getcsv( $rows[ $i ], ',', '"', '\\' );
+
+			// Skip invalid rows. The "Pass Parameters" column is optional.
+			if ( count( $values ) < 7 || count( $values ) > count( $header ) ) {
+				continue;
+			}
+
 			$redirect = array_combine( [
 				'type',
 				'condition',
@@ -106,7 +114,8 @@ class ExportImport extends Base {
 				'note',
 				'enable',
 				'ignoreParameters',
-			], str_getcsv( $rows[ $i ], ',', '"', '\\' ) );
+				'passParameters',
+			], array_pad( $values, 8, '0' ) );
 
 			if ( $this->db_redirects->exists( $redirect['from'] ) ) {
 				continue;
@@ -117,6 +126,11 @@ class ExportImport extends Base {
 			$redirect['from'] = Helper::normalize_url( $redirect['from'], false );
 			$redirect['to']   = Helper::normalize_url( $redirect['to'], true, true, false );
 			$redirect['note'] = sanitize_text_field( $redirect['note'] );
+
+			$redirect['type']             = (int) $redirect['type'];
+			$redirect['enable']           = (int) ! empty( $redirect['enable'] );
+			$redirect['ignoreParameters'] = (int) ! empty( $redirect['ignoreParameters'] );
+			$redirect['passParameters']   = (int) Helper::can_pass_parameters( $redirect );
 
 			$redirects[ uniqid() ] = $redirect;
 		}

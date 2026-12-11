@@ -114,6 +114,7 @@ class Helper {
 			esc_html( __( 'Note', 'slim-seo' ) ),
 			esc_html( __( 'Enable', 'slim-seo' ) ),
 			esc_html( __( 'Ignore Parameters', 'slim-seo' ) ),
+			esc_html( __( 'Pass Parameters', 'slim-seo' ) ),
 		];
 	}
 
@@ -127,6 +128,7 @@ class Helper {
 				'',
 				'1',
 				'0',
+				'0',
 			],
 			[
 				'302',
@@ -134,6 +136,7 @@ class Helper {
 				'go',
 				'https://example.com/resources/',
 				'',
+				'1',
 				'1',
 				'1',
 			],
@@ -145,6 +148,7 @@ class Helper {
 				'',
 				'1',
 				'1',
+				'1',
 			],
 			[
 				'301',
@@ -154,8 +158,16 @@ class Helper {
 				'',
 				'1',
 				'0',
+				'0',
 			],
 		];
+	}
+
+	public static function can_pass_parameters( array $redirect ): bool {
+		return ! empty( $redirect['passParameters'] )
+			&& ! empty( $redirect['ignoreParameters'] )
+			&& 'regex' !== ( $redirect['condition'] ?? '' )
+			&& 410 !== (int) ( $redirect['type'] ?? 0 );
 	}
 
 	public static function default_redirect(): array {
@@ -168,6 +180,7 @@ class Helper {
 			'note'             => '',
 			'enable'           => 1,
 			'ignoreParameters' => 0,
+			'passParameters'   => 0,
 		];
 	}
 }

@@ -30,13 +30,14 @@ class Redirection extends Source {
 
 			$action_code       = $result['action_code'];
 			$ignore_parameters = 0;
+			$pass_parameters   = 0;
 
 			if ( ! empty( $result['match_data'] ) ) {
 				$match_data = json_decode( $result['match_data'] );
 
-				if ( 'ignore' === ( $match_data->source->flag_query ?? '' ) ) {
-					$ignore_parameters = 1;
-				}
+				$flag_query        = $match_data->source->flag_query ?? '';
+				$ignore_parameters = (int) in_array( $flag_query, [ 'ignore', 'pass' ], true );
+				$pass_parameters   = (int) ( 'pass' === $flag_query );
 			}
 
 			$redirect = [
@@ -47,6 +48,7 @@ class Redirection extends Source {
 				'note'             => $result['title'] ?? '',
 				'enable'           => 'enabled' === $result['status'] ? 1 : 0,
 				'ignoreParameters' => $ignore_parameters,
+				'passParameters'   => $pass_parameters,
 			];
 
 			$db_redirects->update( $redirect );

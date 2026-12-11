@@ -66,6 +66,18 @@ const Post = () => {
 								<span className='ss-toggle__label'>{ __( 'Ignore query string parameters', 'slim-seo' ) }</span>
 							</label>
 							<br /><br />
+							{
+								!!redirect.ignoreParameters && redirect.type != 410 &&
+								<div className='ssr-sub-field'>
+									<label className='ss-toggle'>
+										<input type='checkbox' name='slim_seo_redirect[passParameters]' value='1' checked={ !!redirect.passParameters } onChange={ handleChange( 'passParameters' ) } />
+										<div className='ss-toggle__switch'></div>
+										<span className='ss-toggle__label'>{ __( 'Pass query string parameters to the destination URL', 'slim-seo' ) }</span>
+									</label>
+									<p className='description'><small>{ __( 'Keep query string parameters such as UTM tags when redirecting.', 'slim-seo' ) }</small></p>
+									<br />
+								</div>
+							}
 							<label className='ss-toggle'>
 								<input type='checkbox' name='slim_seo_redirect[enable]' value='1' checked={ !!redirect.enable } onChange={ handleChange( 'enable' ) } />
 								<div className='ss-toggle__switch'></div>
