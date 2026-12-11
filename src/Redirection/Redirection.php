@@ -123,8 +123,8 @@ class Redirection {
 	private function pass_query_parameters( string $to ): string {
 		$query = (string) wp_parse_url( $_SERVER['REQUEST_URI'] ?? '', PHP_URL_QUERY ); // @phpcs:ignore.
 
-		// Keep the raw "name=value" pairs, so parameter names and encoding are passed as is.
-		// Skip parameters that are already defined in the destination URL.
+		// Use the raw "name=value" pairs to keep the original encoding.
+		// Skip the parameters that the destination URL already has.
 		wp_parse_str( (string) wp_parse_url( $to, PHP_URL_QUERY ), $to_params );
 
 		$pairs = array_filter( explode( '&', $query ), function ( string $pair ) use ( $to_params ): bool {
