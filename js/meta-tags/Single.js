@@ -18,9 +18,9 @@ const Single = () => {
 			setFeatures( {
 				facebook: features.length === 0 || features.includes( 'open_graph' ),
 				twitter: features.length === 0 || features.includes( 'twitter_cards' ),
-				ai: !!response.ai_api_key,
+				ai: !!response?.ai_api_key,
 			} );
-		} );
+		} ).catch( () => {} );
 	}, [] );
 
 	return document.querySelector( '#edittag' ) ? <Term features={ features } /> : <Post features={ features } />;

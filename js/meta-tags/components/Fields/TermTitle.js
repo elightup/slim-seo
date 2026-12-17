@@ -41,9 +41,9 @@ export default ( { id, std = '', features, max = 60, ...rest } ) => {
 
 	const refreshPreviewAndPlaceholder = () => {
 		request( 'meta-tags/preview/term-title', { ID: ss.id, text: value, title: titleRef.current } ).then( response => {
-			setPreview( response.preview );
-			setPlaceholder( response.default );
-		} );
+			setPreview( response?.preview || '' );
+			setPlaceholder( response?.default || '' );
+		} ).catch( () => {} );
 	};
 
 	const handleTitleChange = () => {

@@ -39,9 +39,9 @@ const TermDescription = ( { id, std = '', features, min = 50, max = 160, ...rest
 
 	const refreshPreviewAndPlaceholder = () => {
 		request( 'meta-tags/preview/term-description', { ID: ss.id, text: value, description: descriptionRef.current } ).then( response => {
-			setPreview( response.preview );
-			setPlaceholder( response.default );
-		} );
+			setPreview( response?.preview || '' );
+			setPlaceholder( response?.default || '' );
+		} ).catch( () => {} );
 	};
 
 	const handleDescriptionChange = () => {
