@@ -280,10 +280,7 @@ RULE;
 		return $this->response( trim( $text ), 'success' );
 	}
 
-	private function handle_api_error( int $status_code, array $result, array $response = [] ): array {
-		$error_message = $result['error']['message'] ?? $result['error'] ?? __( 'Unknown error', 'slim-seo' );
-		$error_message = is_string( $error_message ) ? $error_message : __( 'Unknown error', 'slim-seo' );
-
+	private function handle_api_error( int $status_code, array $result, array $response ): array {
 		switch ( $status_code ) {
 			case 401:
 				return $this->response( __( 'Invalid API Key. Please check your settings.', 'slim-seo' ) );
@@ -300,6 +297,8 @@ RULE;
 			case 503:
 				return $this->response( __( 'AI server is currently overloaded. Please wait a moment.', 'slim-seo' ) );
 			default:
+				$error_message = $result['error']['message'] ?? $result['error'] ?? __( 'Unknown error', 'slim-seo' );
+				$error_message = is_string( $error_message ) ? $error_message : __( 'Unknown error', 'slim-seo' );
 				// translators: %1$s: HTTP status code, %2$s: Error message.
 				return $this->response( sprintf( __( 'API error (%1$s): %2$s', 'slim-seo' ), $status_code, $error_message ) );
 		}

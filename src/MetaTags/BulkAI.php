@@ -510,6 +510,7 @@ class BulkAI {
 
 			$status = $res['status'] ?? '';
 			if ( $status === 'success' ) {
+				++$stats['success'];
 				++$this->generated;
 				$data['title'] = $res['message'];
 				$this->push_entry( $entries, 'ok', 'term', $term->name, sprintf(
@@ -548,6 +549,7 @@ class BulkAI {
 				$this->retry_after = $res['retry_after'];
 				$this->next_field  = 'description';
 			} elseif ( 'success' === $status ) {
+				++$stats['success'];
 				++$this->generated;
 				$data['description'] = $res['message'];
 				$this->push_entry( $entries, 'ok', 'term', $term->name, sprintf(
