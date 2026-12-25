@@ -238,8 +238,10 @@ RULES;
 			return true;
 		}
 
-		// Names are capitalized and codes contain digits, so count lowercase words.
-		return preg_match_all( '/(?<![\p{L}\p{M}\p{N}])\p{Ll}[\p{L}\p{M}]+/u', $text ) >= 3;
+		// Names are capitalized and codes contain digits, so count lowercase words. Count each word once, as the content can repeat the title.
+		preg_match_all( '/(?<![\p{L}\p{M}\p{N}])\p{Ll}[\p{L}\p{M}]+/u', $text, $matches );
+
+		return count( array_unique( $matches[0] ) ) >= 3;
 	}
 
 	private function get_language( array $object ): string {
