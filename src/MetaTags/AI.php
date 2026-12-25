@@ -3,6 +3,7 @@ namespace SlimSEO\MetaTags;
 
 use WP_REST_Server;
 use WP_REST_Request;
+use SlimSEO\Helpers\Option;
 use SlimSEO\MetaTags\AiProviders\ProviderInterface;
 use SlimSEO\MetaTags\AiProviders\OpenAI;
 use SlimSEO\MetaTags\AiProviders\Google;
@@ -92,19 +93,27 @@ class AI {
 			return $this->response( __( 'Title and content are required to generate meta title.', 'slim-seo' ) );
 		}
 
-		return $type === 'description'
-			? $this->generate_description( $content, $previous_value )
-			: $this->generate_title( $content, $previous_value, $title );
+		$object = [
+			'type' => $object_type,
+			'ID'   => 'post' === $object_type ? $post_id : $term_id,
+		];
+
+		return 'description' === $type
+			? $this->generate_description( $content, $previous_value, $object )
+			: $this->generate_title( $content, $previous_value, $title, $object );
 	}
 
-	private function generate_title( string $content, string $previous_value, string $title ): array {
-		$prompt = <<<'PROMPT'
+	private function generate_title( string $content, string $previous_value, string $title, array $object ): array {
+		$language_rules = $this->get_language_rules( "$title $content", $object );
+		$prompt         = <<<PROMPT
 You are a professional SEO assistant for WordPress websites.
 
 Your task:
 - Read the title and content
 - Understand the main topic and search intent
-- Write exactly ONE SEO-friendly meta title in the SAME language
+- Write exactly ONE SEO-friendly meta title
+
+{$language_rules}
 
 How to use the provided data:
 - Use the title as a topic hint
@@ -131,27 +140,29 @@ Output rules:
 - No explanations, no extra lines
 PROMPT;
 
+		$prompt  = $this->finalize_prompt( $prompt, 'title', $previous_value, $object );
 		$content =
 			"Title:\n{$title}\n\n" .
 			"Content:\n{$content}";
 
-		// Regenerate (rewrite) logic
 		if ( $previous_value ) {
-			$prompt  .= "\n\n" . $this->get_rewrite_rule();
 			$content .= "\n\nPrevious meta title:\n{$previous_value}";
 		}
 
 		return $this->request( $prompt, $content );
 	}
 
-	private function generate_description( string $content, string $previous_value ): array {
-		$prompt = <<<'PROMPT'
+	private function generate_description( string $content, string $previous_value, array $object ): array {
+		$language_rules = $this->get_language_rules( $content, $object );
+		$prompt         = <<<PROMPT
 You are a professional SEO assistant for WordPress websites.
 
 Your task:
 - Read the provided content
 - Understand the main topic and search intent
-- Write exactly ONE meta description in the SAME language
+- Write exactly ONE meta description
+
+{$language_rules}
 
 Meta description requirements:
 - Clear, natural, and engaging
@@ -171,15 +182,24 @@ Output rules:
 - No explanations, no extra lines
 PROMPT;
 
+		$prompt  = $this->finalize_prompt( $prompt, 'description', $previous_value, $object );
 		$content = "Content:\n{$content}";
 
-		// Regenerate (rewrite) logic
 		if ( $previous_value ) {
-			$prompt  .= "\n\n" . $this->get_rewrite_rule();
 			$content .= "\n\nPrevious meta description:\n{$previous_value}";
 		}
 
 		return $this->request( $prompt, $content );
+	}
+
+	private function finalize_prompt( string $prompt, string $type, string $previous_value, array $object ): string {
+		$parts = array_filter( [
+			$prompt,
+			$this->get_site_context(),
+			$previous_value ? $this->get_rewrite_rule() : '',
+		] );
+
+		return (string) apply_filters( 'slim_seo_ai_prompt', implode( "\n\n", $parts ), $type, $object );
 	}
 
 	private function get_rewrite_rule(): string {
@@ -188,7 +208,65 @@ Rewrite rules:
 - Keep the same meaning and SEO intent
 - Use different wording
 - Do NOT repeat wording from the previous value
+- Follow the language rules above, not the language of the previous value
 RULE;
+	}
+
+	private function get_language_rules( string $text, array $object ): string {
+		$language = $this->get_language( $object );
+
+		// AI models can't reliably tell product names from real text, so detect it here and send only the matching rules.
+		if ( $this->has_real_text( $text ) ) {
+			return <<<RULES
+Language rules:
+- Write in the same language as the provided text, even if it differs from the fallback language
+- Fallback language, only if the text language is unclear: {$language}
+RULES;
+		}
+
+		return <<<RULES
+Language rules:
+- The default output language is {$language}
+- Brand names, product or model names, sizes and codes do not indicate a language: if the provided text has only those, write in {$language}
+- If the provided text has ordinary words in another language, write in that language instead of {$language}
+RULES;
+	}
+
+	private function has_real_text( string $text ): bool {
+		// Scripts without letter case always count. `false` means a multibyte character was cut when limiting the length, so the text is long.
+		if ( 0 !== preg_match( '/\p{Lo}{2}/u', $text ) ) {
+			return true;
+		}
+
+		// Names are capitalized and codes contain digits, so count lowercase words.
+		return preg_match_all( '/(?<![\p{L}\p{M}\p{N}])\p{Ll}[\p{L}\p{M}]+/u', $text ) >= 3;
+	}
+
+	private function get_language( array $object ): string {
+		$locale = (string) apply_filters( 'slim_seo_ai_language', get_locale(), $object );
+
+		return function_exists( 'locale_get_display_name' )
+			? locale_get_display_name( $locale, 'en' )
+			: $locale;
+	}
+
+	private function get_site_context(): string {
+		$site_name    = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+		$tagline      = wp_specialchars_decode( get_bloginfo( 'description' ), ENT_QUOTES );
+		$site_context = Option::get( 'ai_site_context', '' );
+		$lines        = array_filter( [
+			'' !== $site_name ? "Site name: {$site_name}" : '',
+			'' !== $tagline ? "Tagline: {$tagline}" : '',
+			'' !== $site_context ? "About this site:\n{$site_context}" : '',
+		] );
+
+		if ( empty( $lines ) ) {
+			return '';
+		}
+
+		return "Site context (background only):\n"
+			. implode( "\n", $lines ) . "\n"
+			. 'Use this context only to understand the website\'s domain and terminology. Do NOT treat it as facts about the specific item, and do NOT add details from it that are not present in the provided content.';
 	}
 
 	private function request( string $prompt, string $content ): array {

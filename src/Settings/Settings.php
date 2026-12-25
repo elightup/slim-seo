@@ -17,6 +17,7 @@ class Settings {
 		'ai_provider'            => 'openai',
 		'ai_model'               => 'gpt-4.1-mini',
 		'ai_api_key'             => '',
+		'ai_site_context'        => '',
 		'features'               => [
 			'meta_title',
 			'meta_description',
@@ -116,9 +117,10 @@ class Settings {
 
 		$this->meta_tags->sanitize( $option, $data );
 
-		$option['ai_provider'] = in_array( $option['ai_provider'], [ 'openai', 'google', 'anthropic', 'openrouter' ], true ) ? $option['ai_provider'] : 'openai';
-		$option['ai_model']    = sanitize_text_field( $option['ai_model'] ?? '' );
-		$option['ai_api_key']  = sanitize_text_field( $option['ai_api_key'] ?? '' );
+		$option['ai_provider']     = in_array( $option['ai_provider'], [ 'openai', 'google', 'anthropic', 'openrouter' ], true ) ? $option['ai_provider'] : 'openai';
+		$option['ai_model']        = sanitize_text_field( $option['ai_model'] ?? '' );
+		$option['ai_api_key']      = sanitize_text_field( $option['ai_api_key'] ?? '' );
+		$option['ai_site_context'] = is_string( $option['ai_site_context'] ?? null ) ? trim( str_replace( [ "\r\n", "\r" ], "\n", wp_check_invalid_utf8( $option['ai_site_context'] ) ) ) : '';
 
 		return array_filter( $option );
 	}
