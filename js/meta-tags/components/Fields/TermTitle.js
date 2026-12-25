@@ -59,7 +59,7 @@ export default ( { id, std = '', features, max = 60, ...rest } ) => {
 		setIsGenerating( true );
 		generateMetaWithAI( {
 			title: titleRef.current,
-			content: getDescription(),
+			content: getDescription().trim() || titleRef.current,
 			previousMetaByAI,
 			object: {
 				type: 'term',
@@ -98,10 +98,10 @@ export default ( { id, std = '', features, max = 60, ...rest } ) => {
 	}, [] );
 
 	const getClassName = () => preview.length > max ? 'ss-input-warning' : 'ss-input-success';
-	const getDescription = () => sprintf( __( 'Character count: %s. Recommended length: ≤ 60 characters.', 'slim-seo' ), preview.length );
+	const getDescriptionDetail = () => sprintf( __( 'Character count: %s. Recommended length: ≤ 60 characters.', 'slim-seo' ), preview.length );
 
 	return (
-		<Control className={ getClassName() } description={ getDescription() } id={ id } label={ __( 'Meta title', 'slim-seo' ) } { ...rest }>
+		<Control className={ getClassName() } description={ getDescriptionDetail() } id={ id } label={ __( 'Meta title', 'slim-seo' ) } { ...rest }>
 			<div className="ss-input-wrapper">
 				<input
 					type="text"
