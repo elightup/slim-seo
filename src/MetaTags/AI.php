@@ -321,19 +321,9 @@ RULE;
 			}
 		}
 
-		$details = $result['error']['details'] ?? [];
-
-		if ( is_array( $details ) ) {
-			foreach ( $details as $detail ) {
-				if (
-					is_array( $detail )
-					&& 'type.googleapis.com/google.rpc.RetryInfo' === ( $detail['@type'] ?? '' )
-					&& isset( $detail['retryDelay'] )
-					&& is_string( $detail['retryDelay'] )
-					&& preg_match( '/^\s*(\d+(?:\.\d+)?)s\s*$/', $detail['retryDelay'], $matches )
-				) {
-					return max( 1, (int) ceil( (float) $matches[1] ) );
-				}
+		foreach ( (array) ( $result['error']['details'] ?? [] ) as $detail ) {
+			if ( ! empty( $detail['retryDelay'] ) ) {
+				return max( 1, (int) ceil( (float) $detail['retryDelay'] ) );
 			}
 		}
 

@@ -14,10 +14,13 @@ class BulkAI {
 	/** Upper bound for batch size after filtering (avoids excessive load per request). */
 	private const MAX_BATCH = 50;
 
-	private $start_field = 'title';
-	private $next_field  = 'title';
+	/**
+	 * Field to start from; after a rate limit, the field to resume from.
+	 *
+	 * @var string
+	 */
+	private $field       = 'title';
 	private $retry_after = 0;
-	private $generated   = 0;
 
 	public function setup(): void {
 		add_action( 'rest_api_init', [ $this, 'register_routes' ] );
@@ -91,7 +94,8 @@ class BulkAI {
 	public function process_chunk( WP_REST_Request $request ) {
 		$t0 = microtime( true );
 
-		$this->reset_chunk_state( 'description' === $request->get_param( 'field' ) ? 'description' : 'title' );
+		$this->field       = 'description' === $request->get_param( 'field' ) ? 'description' : 'title';
+		$this->retry_after = 0;
 
 		$offset = max( 0, (int) $request->get_param( 'offset' ) );
 		$phase  = in_array( $request->get_param( 'phase' ), [ 'posts', 'terms' ], true )
@@ -114,9 +118,9 @@ class BulkAI {
 
 		// If we start in 'posts' with none selected, skip straight to terms — the early guard above ensures taxonomies is non-empty here.
 		if ( 'posts' === $phase && empty( $post_types ) ) {
-			$phase             = 'terms';
-			$offset            = 0;
-			$this->start_field = 'title';
+			$phase       = 'terms';
+			$offset      = 0;
+			$this->field = 'title';
 		}
 
 		if ( 'posts' === $phase ) {
@@ -131,30 +135,18 @@ class BulkAI {
 			'done'        => $outcome['done'],
 			'next_phase'  => $outcome['next_phase'],
 			'next_offset' => $outcome['next_offset'],
-			'next_field'  => $this->next_field,
+			'next_field'  => $this->retry_after ? $this->field : 'title',
 			'elapsed_ms'  => (int) round( ( microtime( true ) - $t0 ) * 1000 ),
 			'batch_stats' => $outcome['batch_stats'],
 			'log_entries' => $outcome['entries'],
 		];
 
-		if ( $this->is_rate_limited() ) {
+		if ( $this->retry_after ) {
 			$response['rate_limited'] = true;
 			$response['retry_after']  = $this->retry_after;
-			$response['generated']    = $this->generated;
 		}
 
 		return new WP_REST_Response( $response );
-	}
-
-	private function reset_chunk_state( string $field ): void {
-		$this->start_field = $field;
-		$this->next_field  = 'title';
-		$this->retry_after = 0;
-		$this->generated   = 0;
-	}
-
-	private function is_rate_limited(): bool {
-		return $this->retry_after > 0;
 	}
 
 	/**
@@ -165,6 +157,7 @@ class BulkAI {
 	 * @param bool  $skip_title Whether to skip the title.
 	 * @param bool  $skip_description Whether to skip the description.
 	 * @return array The result of the posts phase.
+	 * @phpstan-impure
 	 */
 	private function run_posts_chunk( array $post_types, int $offset, bool $skip_title, bool $skip_description ): array {
 		$result   = $this->process_posts_phase( $post_types, $offset, $skip_title, $skip_description, [], $this->empty_batch_stats() );
@@ -187,6 +180,7 @@ class BulkAI {
 	 * @param bool  $skip_title Whether to skip the title.
 	 * @param bool  $skip_description Whether to skip the description.
 	 * @return array The result of the terms phase.
+	 * @phpstan-impure
 	 */
 	private function run_terms_chunk( array $taxonomies, int $offset, bool $skip_title, bool $skip_description ): array {
 		if ( empty( $taxonomies ) ) {
@@ -324,254 +318,117 @@ class BulkAI {
 		];
 	}
 
-	/**
-	 * Process a single post.
-	 *
-	 * @param int  $post_id The post ID.
-	 * @param bool $skip_title Whether to skip the title.
-	 * @param bool $skip_description Whether to skip the description.
-	 * @return array The result of the post phase.
-	 */
 	private function process_post( int $post_id, bool $skip_title, bool $skip_description ): array {
-		$start_field       = $this->start_field;
-		$this->start_field = 'title';
+		if ( ! get_post( $post_id ) ) {
+			$this->field = 'title';
 
-		$entries = [];
-		$stats   = $this->empty_batch_stats();
-
-		$post = get_post( $post_id );
-		if ( ! $post ) {
+			$entries = [];
+			$stats   = $this->empty_batch_stats();
 			++$stats['errors'];
 			$this->push_entry( $entries, 'error', 'post', (string) $post_id, __( 'Post not found, skipping.', 'slim-seo' ) );
+
 			return [
 				'entries' => $entries,
 				'stats'   => $stats,
 			];
 		}
 
-		$title = get_the_title( $post );
-		$data  = get_post_meta( $post_id, 'slim_seo', true );
-		$data  = is_array( $data ) ? $data : [];
-		$orig  = $data;
+		return $this->process_item( 'post', $post_id, get_the_title( $post_id ), '', [
+			'title'       => $skip_title,
+			'description' => $skip_description,
+		] );
+	}
 
-		$ai = new AI();
+	private function process_term( WP_Term $term, bool $skip_title, bool $skip_description ): array {
+		$content = wp_strip_all_tags( (string) term_description( $term->term_id ) );
 
-		// Generate title.
-		if ( 'title' === $start_field && $skip_title && ! empty( $orig['title'] ) ) {
-			++$stats['skipped'];
-			$this->push_entry( $entries, 'skip', 'post', $title, __( 'Title already exists, skipped.', 'slim-seo' ) );
-		} elseif ( 'title' === $start_field ) {
-			$req = new WP_REST_Request( 'POST' );
-			$req->set_param( 'title', $title );
-			$req->set_param( 'content', '' );
-			$req->set_param( 'object', [
-				'type' => 'post',
-				'ID'   => $post_id,
-			] );
-			$req->set_param( 'type', 'title' );
-			$req->set_param( 'previousMetaByAI', $this->previous_meta( $skip_title, $orig['title'] ?? '' ) );
-			$res = $ai->generate( $req );
-
-			if ( ! empty( $res['rate_limited'] ) ) {
-				$this->retry_after = $res['retry_after'];
-				$this->next_field  = 'title';
-
-				return [
-					'entries' => $entries,
-					'stats'   => $stats,
-				];
-			}
-
-			$status = $res['status'] ?? '';
-			if ( $status === 'success' ) {
-				++$stats['success'];
-				++$this->generated;
-				$data['title'] = $res['message'];
-				$this->push_entry( $entries, 'ok', 'post', $title, sprintf(
-					/* translators: %s: generated title */
-					__( 'Title: %s', 'slim-seo' ),
-					$res['message']
-				) );
-			} else {
-				++$stats['errors'];
-				$this->push_entry( $entries, 'error', 'post', $title, sprintf(
-					/* translators: %s: error message */
-					__( 'Could not generate title: %s', 'slim-seo' ),
-					$res['message'] ?? __( 'Unknown error', 'slim-seo' )
-				) );
-			}
-		}
-
-		// Generate description.
-		if ( $skip_description && ! empty( $orig['description'] ) ) {
-			++$stats['skipped'];
-			$this->push_entry( $entries, 'skip', 'post', $title, __( 'Description already exists, skipped.', 'slim-seo' ) );
-		} else {
-			$req = new WP_REST_Request( 'POST' );
-			$req->set_param( 'title', '' );
-			$req->set_param( 'content', '' );
-			$req->set_param( 'object', [
-				'type' => 'post',
-				'ID'   => $post_id,
-			] );
-			$req->set_param( 'type', 'description' );
-			$req->set_param( 'previousMetaByAI', $this->previous_meta( $skip_description, $orig['description'] ?? '' ) );
-			$res = $ai->generate( $req );
-
-			$status = $res['status'] ?? '';
-			if ( ! empty( $res['rate_limited'] ) ) {
-				$this->retry_after = $res['retry_after'];
-				$this->next_field  = 'description';
-			} elseif ( 'success' === $status ) {
-				++$stats['success'];
-				++$this->generated;
-				$data['description'] = $res['message'];
-				$this->push_entry( $entries, 'ok', 'post', $title, sprintf(
-					/* translators: %s: generated description */
-					__( 'Description: %s', 'slim-seo' ),
-					$res['message']
-				) );
-			} else {
-				++$stats['errors'];
-				$this->push_entry( $entries, 'error', 'post', $title, sprintf(
-					/* translators: %s: error message */
-					__( 'Could not generate description: %s', 'slim-seo' ),
-					$res['message'] ?? __( 'Unknown error', 'slim-seo' )
-				) );
-			}
-		}
-
-		$data = array_filter( $data );
-		if ( empty( $data ) ) {
-			delete_post_meta( $post_id, 'slim_seo' );
-		} else {
-			update_post_meta( $post_id, 'slim_seo', $data );
-		}
-
-		return [
-			'entries' => $entries,
-			'stats'   => $stats,
-		];
+		return $this->process_item( 'term', $term->term_id, $term->name, $content ?: $term->name, [
+			'title'       => $skip_title,
+			'description' => $skip_description,
+		] );
 	}
 
 	/**
-	 * Process a single term.
+	 * Generate the missing title and description for a post or a term.
 	 *
-	 * @param WP_Term $term The term.
-	 * @param bool    $skip_title Whether to skip the title.
-	 * @param bool    $skip_description Whether to skip the description.
-	 * @return array The result of the term phase.
+	 * @param string $type    Object type: post or term.
+	 * @param int    $id      Object ID.
+	 * @param string $name    Post title or term name.
+	 * @param string $content Content sent to the AI.
+	 * @param array  $skip    Whether to keep the existing value, keyed by field.
+	 * @return array Log entries and stats.
 	 */
-	private function process_term( WP_Term $term, bool $skip_title, bool $skip_description ): array {
-		$start_field       = $this->start_field;
-		$this->start_field = 'title';
+	private function process_item( string $type, int $id, string $name, string $content, array $skip ): array {
+		$messages = [
+			'title'       => [
+				'skip'  => __( 'Title already exists, skipped.', 'slim-seo' ),
+				/* translators: %s: generated title */
+				'ok'    => __( 'Title: %s', 'slim-seo' ),
+				/* translators: %s: error message */
+				'error' => __( 'Could not generate title: %s', 'slim-seo' ),
+			],
+			'description' => [
+				'skip'  => __( 'Description already exists, skipped.', 'slim-seo' ),
+				/* translators: %s: generated description */
+				'ok'    => __( 'Description: %s', 'slim-seo' ),
+				/* translators: %s: error message */
+				'error' => __( 'Could not generate description: %s', 'slim-seo' ),
+			],
+		];
 
 		$entries = [];
 		$stats   = $this->empty_batch_stats();
-		$term_id = (int) $term->term_id;
+		$data    = get_metadata( $type, $id, 'slim_seo', true );
+		$data    = is_array( $data ) ? $data : [];
 
-		$data = get_term_meta( $term_id, 'slim_seo', true );
-		$data = is_array( $data ) ? $data : [];
-		$orig = $data;
+		// Only the first item of a resumed chunk can start at the description.
+		$fields      = 'description' === $this->field ? [ 'description' ] : [ 'title', 'description' ];
+		$this->field = 'title';
 
-		$raw_content = term_description( $term_id );
-		$content     = wp_strip_all_tags( (string) $raw_content );
-		if ( '' === $content ) {
-			$content = $term->name;
-		}
+		foreach ( $fields as $field ) {
+			$existing = $data[ $field ] ?? '';
 
-		$ai = new AI();
-
-		// Generate title.
-		if ( 'title' === $start_field && $skip_title && ! empty( $orig['title'] ) ) {
-			++$stats['skipped'];
-			$this->push_entry( $entries, 'skip', 'term', $term->name, __( 'Title already exists, skipped.', 'slim-seo' ) );
-		} elseif ( 'title' === $start_field ) {
-			$req = new WP_REST_Request( 'POST' );
-			$req->set_param( 'title', $term->name );
-			$req->set_param( 'content', $content );
-			$req->set_param( 'object', [
-				'type' => 'term',
-				'ID'   => $term_id,
-			] );
-			$req->set_param( 'type', 'title' );
-			$req->set_param( 'previousMetaByAI', $this->previous_meta( $skip_title, $orig['title'] ?? '' ) );
-			$res = $ai->generate( $req );
-
-			if ( ! empty( $res['rate_limited'] ) ) {
-				$this->retry_after = $res['retry_after'];
-				$this->next_field  = 'title';
-
-				return [
-					'entries' => $entries,
-					'stats'   => $stats,
-				];
+			if ( $skip[ $field ] && $existing ) {
+				++$stats['skipped'];
+				$this->push_entry( $entries, 'skip', $type, $name, $messages[ $field ]['skip'] );
+				continue;
 			}
 
-			$status = $res['status'] ?? '';
-			if ( $status === 'success' ) {
-				++$stats['success'];
-				++$this->generated;
-				$data['title'] = $res['message'];
-				$this->push_entry( $entries, 'ok', 'term', $term->name, sprintf(
-					/* translators: %s: generated title */
-					__( 'Title: %s', 'slim-seo' ),
-					$res['message']
-				) );
-			} else {
-				++$stats['errors'];
-				$this->push_entry( $entries, 'error', 'term', $term->name, sprintf(
-					/* translators: %s: error message */
-					__( 'Could not generate title: %s', 'slim-seo' ),
-					$res['message'] ?? __( 'Unknown error', 'slim-seo' )
-				) );
-			}
-		}
-
-		// Generate description.
-		if ( $skip_description && ! empty( $orig['description'] ) ) {
-			++$stats['skipped'];
-			$this->push_entry( $entries, 'skip', 'term', $term->name, __( 'Description already exists, skipped.', 'slim-seo' ) );
-		} else {
-			$req = new WP_REST_Request( 'POST' );
-			$req->set_param( 'title', '' );
-			$req->set_param( 'content', $content );
-			$req->set_param( 'object', [
-				'type' => 'term',
-				'ID'   => $term_id,
+			$request = new WP_REST_Request( 'POST' );
+			$request->set_param( 'title', 'title' === $field ? $name : '' );
+			$request->set_param( 'content', $content );
+			$request->set_param( 'object', [
+				'type' => $type,
+				'ID'   => $id,
 			] );
-			$req->set_param( 'type', 'description' );
-			$req->set_param( 'previousMetaByAI', $this->previous_meta( $skip_description, $orig['description'] ?? '' ) );
-			$res = $ai->generate( $req );
+			$request->set_param( 'type', $field );
+			$request->set_param( 'previousMetaByAI', $this->previous_meta( $skip[ $field ], $existing ) );
+			$result = ( new AI() )->generate( $request );
 
-			$status = $res['status'] ?? '';
-			if ( ! empty( $res['rate_limited'] ) ) {
-				$this->retry_after = $res['retry_after'];
-				$this->next_field  = 'description';
-			} elseif ( 'success' === $status ) {
+			if ( ! empty( $result['rate_limited'] ) ) {
+				$this->retry_after = $result['retry_after'];
+				$this->field       = $field;
+				break;
+			}
+
+			$message = $result['message'] ?? __( 'Unknown error', 'slim-seo' );
+
+			if ( 'success' === ( $result['status'] ?? '' ) ) {
 				++$stats['success'];
-				++$this->generated;
-				$data['description'] = $res['message'];
-				$this->push_entry( $entries, 'ok', 'term', $term->name, sprintf(
-					/* translators: %s: generated description */
-					__( 'Description: %s', 'slim-seo' ),
-					$res['message']
-				) );
+				$data[ $field ] = $message;
+				$this->push_entry( $entries, 'ok', $type, $name, sprintf( $messages[ $field ]['ok'], $message ) );
 			} else {
 				++$stats['errors'];
-				$this->push_entry( $entries, 'error', 'term', $term->name, sprintf(
-					/* translators: %s: error message */
-					__( 'Could not generate description: %s', 'slim-seo' ),
-					$res['message'] ?? __( 'Unknown error', 'slim-seo' )
-				) );
+				$this->push_entry( $entries, 'error', $type, $name, sprintf( $messages[ $field ]['error'], $message ) );
 			}
 		}
 
 		$data = array_filter( $data );
-		if ( empty( $data ) ) {
-			delete_term_meta( $term_id, 'slim_seo' );
+
+		if ( $data ) {
+			update_metadata( $type, $id, 'slim_seo', $data );
 		} else {
-			update_term_meta( $term_id, 'slim_seo', $data );
+			delete_metadata( $type, $id, 'slim_seo' );
 		}
 
 		return [

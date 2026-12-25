@@ -77,6 +77,7 @@
 		phase: 'posts',
 		offset: 0,
 		field: 'title',
+		payload: {},
 		running: false,
 		totalSuccess: 0,
 		totalSkipped: 0,
@@ -195,7 +196,7 @@
 			return;
 		}
 
-		const requestBody = Object.assign( {}, readPayload(), {
+		const requestBody = Object.assign( {}, state.payload, {
 			phase: state.phase,
 			offset: state.offset,
 			field: state.field,
@@ -222,21 +223,15 @@
 
 			if ( response.rate_limited ) {
 				const retryAfter = response.retry_after;
-				const generated = response.generated || 0;
+				state.consecutiveRateLimits = response.batch_stats?.success > 0 ? 0 : state.consecutiveRateLimits + 1;
 
-				state.consecutiveRateLimits = generated > 0 ? 0 : state.consecutiveRateLimits + 1;
+				const reason = retryAfter > MAX_RETRY_AFTER_SECONDS
+					? bulk.rateLimitTooLong.replace( '%d', retryAfter )
+					: state.consecutiveRateLimits >= MAX_CONSECUTIVE_RATE_LIMITS ? bulk.rateLimitExceeded : '';
 
-				if ( retryAfter > MAX_RETRY_AFTER_SECONDS ) {
-					const reason = bulk.rateLimitTooLong.replace( '%d', retryAfter );
+				if ( reason ) {
 					print( progressEl, reason );
 					appendLog( { time: new Date().toLocaleTimeString( [], { hour12: false } ), level: 'ERROR', ref: 'System', message: reason } );
-					stop();
-					return;
-				}
-
-				if ( state.consecutiveRateLimits >= MAX_CONSECUTIVE_RATE_LIMITS ) {
-					print( progressEl, bulk.rateLimitExceeded );
-					appendLog( { time: new Date().toLocaleTimeString( [], { hour12: false } ), level: 'ERROR', ref: 'System', message: bulk.rateLimitExceeded } );
 					stop();
 					return;
 				}
@@ -276,8 +271,8 @@
 			return;
 		}
 
-		const checkedPostTypeCount = document.querySelectorAll( "input[name='ss_bulk_post_types[]']:checked" ).length;
-		state.phase = checkedPostTypeCount ? 'posts' : 'terms';
+		state.payload = readPayload();
+		state.phase = state.payload.post_types.length ? 'posts' : 'terms';
 		state.offset = 0;
 		state.field = 'title';
 		state.running = true;
