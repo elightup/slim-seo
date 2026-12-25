@@ -14,6 +14,11 @@ class BulkAI {
 	/** Upper bound for batch size after filtering (avoids excessive load per request). */
 	private const MAX_BATCH = 50;
 
+	private $start_field = 'title';
+	private $next_field  = 'title';
+	private $retry_after = 0;
+	private $generated   = 0;
+
 	public function setup(): void {
 		add_action( 'rest_api_init', [ $this, 'register_routes' ] );
 		add_action( 'admin_print_styles-settings_page_slim-seo', [ $this, 'enqueue' ] );
@@ -39,6 +44,11 @@ class BulkAI {
 					'type'    => 'integer',
 					'default' => 0,
 					'minimum' => 0,
+				],
+				'field'            => [
+					'type'    => 'string',
+					'enum'    => [ 'title', 'description' ],
+					'default' => 'title',
 				],
 				'post_types'       => [
 					'type'    => 'array',
@@ -81,6 +91,8 @@ class BulkAI {
 	public function process_chunk( WP_REST_Request $request ) {
 		$t0 = microtime( true );
 
+		$this->reset_chunk_state( 'description' === $request->get_param( 'field' ) ? 'description' : 'title' );
+
 		$offset = max( 0, (int) $request->get_param( 'offset' ) );
 		$phase  = in_array( $request->get_param( 'phase' ), [ 'posts', 'terms' ], true )
 			? $request->get_param( 'phase' )
@@ -102,8 +114,9 @@ class BulkAI {
 
 		// If we start in 'posts' with none selected, skip straight to terms — the early guard above ensures taxonomies is non-empty here.
 		if ( 'posts' === $phase && empty( $post_types ) ) {
-			$phase  = 'terms';
-			$offset = 0;
+			$phase             = 'terms';
+			$offset            = 0;
+			$this->start_field = 'title';
 		}
 
 		if ( 'posts' === $phase ) {
@@ -114,14 +127,34 @@ class BulkAI {
 			$outcome = $this->run_terms_chunk( $taxonomies, $offset, $skip_title, $skip_description );
 		}
 
-		return new WP_REST_Response( [
+		$response = [
 			'done'        => $outcome['done'],
 			'next_phase'  => $outcome['next_phase'],
 			'next_offset' => $outcome['next_offset'],
+			'next_field'  => $this->next_field,
 			'elapsed_ms'  => (int) round( ( microtime( true ) - $t0 ) * 1000 ),
 			'batch_stats' => $outcome['batch_stats'],
 			'log_entries' => $outcome['entries'],
-		] );
+		];
+
+		if ( $this->is_rate_limited() ) {
+			$response['rate_limited'] = true;
+			$response['retry_after']  = $this->retry_after;
+			$response['generated']    = $this->generated;
+		}
+
+		return new WP_REST_Response( $response );
+	}
+
+	private function reset_chunk_state( string $field ): void {
+		$this->start_field = $field;
+		$this->next_field  = 'title';
+		$this->retry_after = 0;
+		$this->generated   = 0;
+	}
+
+	private function is_rate_limited(): bool {
+		return $this->retry_after > 0;
 	}
 
 	/**
@@ -134,13 +167,14 @@ class BulkAI {
 	 * @return array The result of the posts phase.
 	 */
 	private function run_posts_chunk( array $post_types, int $offset, bool $skip_title, bool $skip_description ): array {
-		$result = $this->process_posts_phase( $post_types, $offset, $skip_title, $skip_description, [], $this->empty_batch_stats() );
+		$result   = $this->process_posts_phase( $post_types, $offset, $skip_title, $skip_description, [], $this->empty_batch_stats() );
+		$continue = $this->retry_after || $result['has_more'];
 
 		return [
 			'entries'     => $result['entries'],
 			'batch_stats' => $result['batch_stats'],
-			'next_phase'  => $result['has_more'] ? 'posts' : 'terms',
-			'next_offset' => $result['has_more'] ? $offset + $result['count'] : 0,
+			'next_phase'  => $continue ? 'posts' : 'terms',
+			'next_offset' => $continue ? $offset + $result['count'] : 0,
 			'done'        => false,
 		];
 	}
@@ -165,14 +199,15 @@ class BulkAI {
 			];
 		}
 
-		$result = $this->process_terms_phase( $taxonomies, $offset, $skip_title, $skip_description, [], $this->empty_batch_stats() );
+		$result   = $this->process_terms_phase( $taxonomies, $offset, $skip_title, $skip_description, [], $this->empty_batch_stats() );
+		$continue = $this->retry_after || $result['has_more'];
 
 		return [
 			'entries'     => $result['entries'],
 			'batch_stats' => $result['batch_stats'],
 			'next_phase'  => 'terms',
-			'next_offset' => $result['has_more'] ? $offset + $result['count'] : $offset,
-			'done'        => ! $result['has_more'],
+			'next_offset' => $continue ? $offset + $result['count'] : $offset,
+			'done'        => ! $continue,
 		];
 	}
 
@@ -212,19 +247,26 @@ class BulkAI {
 			];
 		}
 
-		$ids = array_map( 'intval', $query->posts );
+		$ids       = array_map( 'intval', $query->posts );
+		$completed = 0;
 
 		foreach ( $ids as $post_id ) {
 			$piece = $this->process_post( $post_id, $skip_title, $skip_description );
 			$this->merge_batch_stats( $batch_stats, $piece['stats'] );
 			array_push( $entries, ...$piece['entries'] );
+
+			if ( $this->retry_after ) {
+				break;
+			}
+
+			++$completed;
 		}
 
 		return [
 			'entries'     => $entries,
 			'batch_stats' => $batch_stats,
 			'has_more'    => true,
-			'count'       => count( $ids ),
+			'count'       => $completed,
 		];
 	}
 
@@ -260,17 +302,25 @@ class BulkAI {
 			];
 		}
 
+		$completed = 0;
+
 		foreach ( $terms as $term ) {
 			$piece = $this->process_term( $term, $skip_title, $skip_description );
 			$this->merge_batch_stats( $batch_stats, $piece['stats'] );
 			array_push( $entries, ...$piece['entries'] );
+
+			if ( $this->retry_after ) {
+				break;
+			}
+
+			++$completed;
 		}
 
 		return [
 			'entries'     => $entries,
 			'batch_stats' => $batch_stats,
 			'has_more'    => true,
-			'count'       => count( $terms ),
+			'count'       => $completed,
 		];
 	}
 
@@ -283,6 +333,9 @@ class BulkAI {
 	 * @return array The result of the post phase.
 	 */
 	private function process_post( int $post_id, bool $skip_title, bool $skip_description ): array {
+		$start_field       = $this->start_field;
+		$this->start_field = 'title';
+
 		$entries = [];
 		$stats   = $this->empty_batch_stats();
 
@@ -304,10 +357,10 @@ class BulkAI {
 		$ai = new AI();
 
 		// Generate title.
-		if ( $skip_title && ! empty( $orig['title'] ) ) {
+		if ( 'title' === $start_field && $skip_title && ! empty( $orig['title'] ) ) {
 			++$stats['skipped'];
 			$this->push_entry( $entries, 'skip', 'post', $title, __( 'Title already exists, skipped.', 'slim-seo' ) );
-		} else {
+		} elseif ( 'title' === $start_field ) {
 			$req = new WP_REST_Request( 'POST' );
 			$req->set_param( 'title', $title );
 			$req->set_param( 'content', '' );
@@ -319,9 +372,20 @@ class BulkAI {
 			$req->set_param( 'previousMetaByAI', $this->previous_meta( $skip_title, $orig['title'] ?? '' ) );
 			$res = $ai->generate( $req );
 
+			if ( ! empty( $res['rate_limited'] ) ) {
+				$this->retry_after = $res['retry_after'];
+				$this->next_field  = 'title';
+
+				return [
+					'entries' => $entries,
+					'stats'   => $stats,
+				];
+			}
+
 			$status = $res['status'] ?? '';
 			if ( $status === 'success' ) {
 				++$stats['success'];
+				++$this->generated;
 				$data['title'] = $res['message'];
 				$this->push_entry( $entries, 'ok', 'post', $title, sprintf(
 					/* translators: %s: generated title */
@@ -355,8 +419,12 @@ class BulkAI {
 			$res = $ai->generate( $req );
 
 			$status = $res['status'] ?? '';
-			if ( $status === 'success' ) {
+			if ( ! empty( $res['rate_limited'] ) ) {
+				$this->retry_after = $res['retry_after'];
+				$this->next_field  = 'description';
+			} elseif ( 'success' === $status ) {
 				++$stats['success'];
+				++$this->generated;
 				$data['description'] = $res['message'];
 				$this->push_entry( $entries, 'ok', 'post', $title, sprintf(
 					/* translators: %s: generated description */
@@ -395,6 +463,9 @@ class BulkAI {
 	 * @return array The result of the term phase.
 	 */
 	private function process_term( WP_Term $term, bool $skip_title, bool $skip_description ): array {
+		$start_field       = $this->start_field;
+		$this->start_field = 'title';
+
 		$entries = [];
 		$stats   = $this->empty_batch_stats();
 		$term_id = (int) $term->term_id;
@@ -412,10 +483,10 @@ class BulkAI {
 		$ai = new AI();
 
 		// Generate title.
-		if ( $skip_title && ! empty( $orig['title'] ) ) {
+		if ( 'title' === $start_field && $skip_title && ! empty( $orig['title'] ) ) {
 			++$stats['skipped'];
 			$this->push_entry( $entries, 'skip', 'term', $term->name, __( 'Title already exists, skipped.', 'slim-seo' ) );
-		} else {
+		} elseif ( 'title' === $start_field ) {
 			$req = new WP_REST_Request( 'POST' );
 			$req->set_param( 'title', $term->name );
 			$req->set_param( 'content', $content );
@@ -427,8 +498,19 @@ class BulkAI {
 			$req->set_param( 'previousMetaByAI', $this->previous_meta( $skip_title, $orig['title'] ?? '' ) );
 			$res = $ai->generate( $req );
 
+			if ( ! empty( $res['rate_limited'] ) ) {
+				$this->retry_after = $res['retry_after'];
+				$this->next_field  = 'title';
+
+				return [
+					'entries' => $entries,
+					'stats'   => $stats,
+				];
+			}
+
 			$status = $res['status'] ?? '';
 			if ( $status === 'success' ) {
+				++$this->generated;
 				$data['title'] = $res['message'];
 				$this->push_entry( $entries, 'ok', 'term', $term->name, sprintf(
 					/* translators: %s: generated title */
@@ -462,7 +544,11 @@ class BulkAI {
 			$res = $ai->generate( $req );
 
 			$status = $res['status'] ?? '';
-			if ( $status === 'success' ) {
+			if ( ! empty( $res['rate_limited'] ) ) {
+				$this->retry_after = $res['retry_after'];
+				$this->next_field  = 'description';
+			} elseif ( 'success' === $status ) {
+				++$this->generated;
 				$data['description'] = $res['message'];
 				$this->push_entry( $entries, 'ok', 'term', $term->name, sprintf(
 					/* translators: %s: generated description */

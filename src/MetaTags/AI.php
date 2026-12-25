@@ -10,6 +10,8 @@ use SlimSEO\MetaTags\AiProviders\Anthropic;
 use SlimSEO\MetaTags\AiProviders\OpenRouter;
 
 class AI {
+	private const DEFAULT_RETRY_AFTER = 60;
+
 	public function setup(): void {
 		add_action( 'rest_api_init', [ $this, 'register_routes' ] );
 	}
@@ -259,13 +261,14 @@ RULE;
 			return $this->response( sprintf( __( 'Connection error: %s', 'slim-seo' ), $response->get_error_message() ) );
 		}
 
-		$status_code = wp_remote_retrieve_response_code( $response );
+		$status_code = (int) wp_remote_retrieve_response_code( $response );
 		$body        = wp_remote_retrieve_body( $response );
 		$result      = json_decode( $body, true );
+		$result      = is_array( $result ) ? $result : [];
 
 		// Check for API errors
-		if ( $status_code !== 200 ) {
-			return $this->handle_api_error( $status_code, $result );
+		if ( 200 !== $status_code ) {
+			return $this->handle_api_error( $status_code, $result, $response );
 		}
 
 		// Parse response using provider
@@ -277,14 +280,21 @@ RULE;
 		return $this->response( trim( $text ), 'success' );
 	}
 
-	private function handle_api_error( int $status_code, array $result ): array {
+	private function handle_api_error( int $status_code, array $result, array $response = [] ): array {
 		$error_message = $result['error']['message'] ?? $result['error'] ?? __( 'Unknown error', 'slim-seo' );
+		$error_message = is_string( $error_message ) ? $error_message : __( 'Unknown error', 'slim-seo' );
 
 		switch ( $status_code ) {
 			case 401:
 				return $this->response( __( 'Invalid API Key. Please check your settings.', 'slim-seo' ) );
 			case 429:
-				return $this->response( __( 'Rate limit exceeded. Please try again later.', 'slim-seo' ) );
+				return array_merge(
+					$this->response( __( 'Rate limit exceeded. Please try again later.', 'slim-seo' ) ),
+					[
+						'rate_limited' => true,
+						'retry_after'  => $this->get_retry_after( $response, $result ),
+					]
+				);
 			case 500:
 			case 502:
 			case 503:
@@ -293,6 +303,42 @@ RULE;
 				// translators: %1$s: HTTP status code, %2$s: Error message.
 				return $this->response( sprintf( __( 'API error (%1$s): %2$s', 'slim-seo' ), $status_code, $error_message ) );
 		}
+	}
+
+	private function get_retry_after( array $response, array $result ): int {
+		$header = wp_remote_retrieve_header( $response, 'retry-after' );
+		$header = is_array( $header ) ? ( $header[0] ?? '' ) : $header;
+		$header = trim( (string) $header );
+
+		if ( '' !== $header ) {
+			if ( is_numeric( $header ) ) {
+				return max( 1, (int) ceil( (float) $header ) );
+			}
+
+			$timestamp = strtotime( $header );
+
+			if ( false !== $timestamp ) {
+				return max( 1, $timestamp - time() );
+			}
+		}
+
+		$details = $result['error']['details'] ?? [];
+
+		if ( is_array( $details ) ) {
+			foreach ( $details as $detail ) {
+				if (
+					is_array( $detail )
+					&& 'type.googleapis.com/google.rpc.RetryInfo' === ( $detail['@type'] ?? '' )
+					&& isset( $detail['retryDelay'] )
+					&& is_string( $detail['retryDelay'] )
+					&& preg_match( '/^\s*(\d+(?:\.\d+)?)s\s*$/', $detail['retryDelay'], $matches )
+				) {
+					return max( 1, (int) ceil( (float) $matches[1] ) );
+				}
+			}
+		}
+
+		return self::DEFAULT_RETRY_AFTER;
 	}
 
 	private function response( string $message, string $status = 'error' ): array {
