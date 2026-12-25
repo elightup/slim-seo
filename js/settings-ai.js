@@ -70,7 +70,20 @@
 		return;
 	}
 
-	let state = { phase: 'posts', offset: 0, running: false, totalSuccess: 0, totalSkipped: 0, totalErr: 0 };
+	const MAX_CONSECUTIVE_RATE_LIMITS = 5;
+	const MAX_RETRY_AFTER_SECONDS = 600;
+
+	let state = {
+		phase: 'posts',
+		offset: 0,
+		field: 'title',
+		payload: {},
+		running: false,
+		totalSuccess: 0,
+		totalSkipped: 0,
+		totalErr: 0,
+		consecutiveRateLimits: 0,
+	};
 	const buttonLabel = bulkButton.textContent;
 	const bulk = i18n.bulk;
 
@@ -91,6 +104,30 @@
 	 * @param {string}      text    Message to show.
 	 */
 	const print = ( element, text ) => element.innerHTML = `<p>${ text }</p>`;
+
+	/**
+	 * Waits for the specified number of seconds while showing a countdown in the progress element.
+	 *
+	 * @param {number} seconds Number of seconds to wait.
+	 * @returns {Promise<void>} Resolves when the countdown finishes.
+	 */
+	function waitForRetry( seconds ) {
+		return new Promise( resolve => {
+			const endTime = Date.now() + seconds * 1000;
+			print( progressEl, bulk.rateLimitWait.replace( '%d', seconds ) );
+
+			const timerId = setInterval( () => {
+				const remaining = Math.ceil( ( endTime - Date.now() ) / 1000 );
+				if ( remaining <= 0 ) {
+					clearInterval( timerId );
+					progressEl.innerHTML = '';
+					resolve();
+					return;
+				}
+				print( progressEl, bulk.rateLimitWait.replace( '%d', remaining ) );
+			}, 1000 );
+		} );
+	}
 
 	/**
 	 * Shows the bulk generation log modal and overlay.
@@ -159,7 +196,11 @@
 			return;
 		}
 
-		const requestBody = Object.assign( {}, readPayload(), { phase: state.phase, offset: state.offset } );
+		const requestBody = Object.assign( {}, state.payload, {
+			phase: state.phase,
+			offset: state.offset,
+			field: state.field,
+		} );
 
 		try {
 			const response = await wp.apiFetch( {
@@ -178,6 +219,29 @@
 
 			state.phase = response.next_phase;
 			state.offset = response.next_offset;
+			state.field = response.next_field || 'title';
+
+			if ( response.rate_limited ) {
+				const retryAfter = response.retry_after;
+				state.consecutiveRateLimits = response.batch_stats?.success > 0 ? 0 : state.consecutiveRateLimits + 1;
+
+				const reason = retryAfter > MAX_RETRY_AFTER_SECONDS
+					? bulk.rateLimitTooLong.replace( '%d', retryAfter )
+					: state.consecutiveRateLimits >= MAX_CONSECUTIVE_RATE_LIMITS ? bulk.rateLimitExceeded : '';
+
+				if ( reason ) {
+					print( progressEl, reason );
+					appendLog( { time: new Date().toLocaleTimeString( [], { hour12: false } ), level: 'ERROR', ref: 'System', message: reason } );
+					stop();
+					return;
+				}
+
+				await waitForRetry( retryAfter );
+				await runStep();
+				return;
+			}
+
+			state.consecutiveRateLimits = 0;
 
 			if ( response.done ) {
 				const summary = formatSummary();
@@ -207,13 +271,15 @@
 			return;
 		}
 
-		const checkedPostTypeCount = document.querySelectorAll( "input[name='ss_bulk_post_types[]']:checked" ).length;
-		state.phase = checkedPostTypeCount ? 'posts' : 'terms';
+		state.payload = readPayload();
+		state.phase = state.payload.post_types.length ? 'posts' : 'terms';
 		state.offset = 0;
+		state.field = 'title';
 		state.running = true;
 		state.totalSuccess = 0;
 		state.totalSkipped = 0;
 		state.totalErr = 0;
+		state.consecutiveRateLimits = 0;
 
 		logBody.innerHTML = '';
 		progressEl.innerHTML = '';
