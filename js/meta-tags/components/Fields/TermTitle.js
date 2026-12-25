@@ -59,7 +59,7 @@ export default ( { id, std = '', features, max = 60, ...rest } ) => {
 		setIsGenerating( true );
 		generateMetaWithAI( {
 			title: titleRef.current,
-			content: getDescription() || titleRef.current,
+			content: getDescription().trim() || titleRef.current,
 			previousMetaByAI,
 			object: {
 				type: 'term',
