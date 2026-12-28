@@ -17,6 +17,7 @@ class OpenGraph {
 		'et'  => 'et_EE',
 		'eu'  => 'eu_ES',
 		'fi'  => 'fi_FI',
+		'fo'  => 'fo_FO',
 		'fy'  => 'fy_NL',
 		'gu'  => 'gu_IN',
 		'hr'  => 'hr_HR',
@@ -43,6 +44,7 @@ class OpenGraph {
 		'ckb' => 'cb_IQ',
 		'kir' => 'ky_KG',
 		'kmr' => 'ku_TR',
+		'lug' => 'lg_UG',
 		'szl' => 'sz_PL',
 		'yor' => 'yo_NG',
 	];
