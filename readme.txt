@@ -187,7 +187,7 @@ Please report security bugs found in the source code of the Slim SEO plugin thro
 
 = Unreleased =
 
-- Fix quick editing terms removing their Facebook image, Twitter image and canonical URL
+- Fix quick editing terms removing their Facebook image, X image and canonical URL
 
 = 4.11.8 - 2026-12-08 =
 
