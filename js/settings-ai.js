@@ -70,7 +70,10 @@
 		return;
 	}
 
-	let state = { phase: 'posts', offset: 0, running: false, totalSuccess: 0, totalSkipped: 0, totalErr: 0 };
+	const MAX_CONSECUTIVE_RATE_LIMITS = 5;
+	const MAX_RETRY_AFTER_SECONDS = 600;
+
+	let state = { running: false };
 	const buttonLabel = bulkButton.textContent;
 	const bulk = i18n.bulk;
 
@@ -91,6 +94,24 @@
 	 * @param {string}      text    Message to show.
 	 */
 	const print = ( element, text ) => element.innerHTML = `<p>${ text }</p>`;
+
+	/**
+	 * Waits for the specified number of seconds while showing a countdown in the progress element.
+	 *
+	 * @param {number} seconds Number of seconds to wait.
+	 * @returns {Promise<void>} Resolves when the countdown finishes.
+	 */
+	async function waitForRetry( seconds ) {
+		// Use the clock because browsers slow down timers in background tabs.
+		const endTime = Date.now() + seconds * 1000;
+
+		for ( let remaining = seconds; remaining > 0; remaining = Math.ceil( ( endTime - Date.now() ) / 1000 ) ) {
+			print( progressEl, bulk.rateLimitWait.replace( '%d', remaining ) );
+			await new Promise( resolve => setTimeout( resolve, 1000 ) );
+		}
+
+		progressEl.innerHTML = '';
+	}
 
 	/**
 	 * Shows the bulk generation log modal and overlay.
@@ -132,6 +153,13 @@
 		logBody.appendChild( tableRow );
 	}
 
+	const logSystem = ( level, message ) => appendLog( {
+		time: new Date().toLocaleTimeString( [], { hour12: false } ),
+		level,
+		ref: 'System',
+		message,
+	} );
+
 	/**
 	 * Reads bulk tool form fields into the request body shape expected by the chunk endpoint.
 	 *
@@ -159,7 +187,11 @@
 			return;
 		}
 
-		const requestBody = Object.assign( {}, readPayload(), { phase: state.phase, offset: state.offset } );
+		const requestBody = Object.assign( {}, state.payload, {
+			phase: state.phase,
+			offset: state.offset,
+			field: state.field,
+		} );
 
 		try {
 			const response = await wp.apiFetch( {
@@ -168,21 +200,42 @@
 				data: requestBody,
 			} );
 
-			( response.log_entries || [] ).forEach( appendLog );
+			response.log_entries.forEach( appendLog );
 
-			if ( response.batch_stats ) {
-				state.totalSuccess += response.batch_stats.success || 0;
-				state.totalSkipped += response.batch_stats.skipped || 0;
-				state.totalErr += response.batch_stats.errors || 0;
-			}
+			state.totalSuccess += response.batch_stats.success;
+			state.totalSkipped += response.batch_stats.skipped;
+			state.totalErr += response.batch_stats.errors;
 
 			state.phase = response.next_phase;
 			state.offset = response.next_offset;
+			state.field = response.next_field;
+
+			if ( response.rate_limited ) {
+				const retryAfter = response.retry_after;
+				state.consecutiveRateLimits = response.batch_stats.success > 0 ? 0 : state.consecutiveRateLimits + 1;
+
+				const reason = retryAfter > MAX_RETRY_AFTER_SECONDS
+					? bulk.rateLimitTooLong.replace( '%d', retryAfter )
+					: state.consecutiveRateLimits >= MAX_CONSECUTIVE_RATE_LIMITS ? bulk.rateLimitExceeded : '';
+
+				if ( reason ) {
+					print( progressEl, reason );
+					logSystem( 'ERROR', reason );
+					stop();
+					return;
+				}
+
+				await waitForRetry( retryAfter );
+				await runStep();
+				return;
+			}
+
+			state.consecutiveRateLimits = 0;
 
 			if ( response.done ) {
 				const summary = formatSummary();
 				print( progressEl, summary );
-				appendLog( { time: new Date().toLocaleTimeString( [], { hour12: false } ), level: 'INFO', ref: 'System', message: summary } );
+				logSystem( 'INFO', summary );
 				stop();
 			} else {
 				await runStep();
@@ -207,20 +260,25 @@
 			return;
 		}
 
-		const checkedPostTypeCount = document.querySelectorAll( "input[name='ss_bulk_post_types[]']:checked" ).length;
-		state.phase = checkedPostTypeCount ? 'posts' : 'terms';
-		state.offset = 0;
-		state.running = true;
-		state.totalSuccess = 0;
-		state.totalSkipped = 0;
-		state.totalErr = 0;
+		const payload = readPayload();
+		state = {
+			payload,
+			phase: payload.post_types.length ? 'posts' : 'terms',
+			offset: 0,
+			field: 'title',
+			running: true,
+			totalSuccess: 0,
+			totalSkipped: 0,
+			totalErr: 0,
+			consecutiveRateLimits: 0,
+		};
 
 		logBody.innerHTML = '';
 		progressEl.innerHTML = '';
 		bulkButton.disabled = true;
 		bulkButton.textContent = bulk.running;
 		showLogBtn.style.display = '';
-		appendLog( { time: new Date().toLocaleTimeString( [], { hour12: false } ), level: 'INFO', ref: 'System', message: bulk.started } );
+		logSystem( 'INFO', bulk.started );
 
 		runStep();
 	} );
