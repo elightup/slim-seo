@@ -1,3 +1,7 @@
+### Unreleased
+
+- Fix quick editing terms removing their Facebook image, Twitter image and canonical URL
+
 ### 4.11.8 - 2026-12-08
 
 - Fix primary term not synced and translated for translated posts in WPML and Polylang (#306)

@@ -44,7 +44,7 @@ abstract class Base {
 		$data = array_merge( $this->defaults, $data );
 
 		// Do not erase existing data when quick editing.
-		if ( isset( $_POST['action'] ) && $_POST['action'] === 'inline-save' ) { // phpcs:ignore
+		if ( isset( $_POST['action'] ) && in_array( $_POST['action'], [ 'inline-save', 'inline-save-tax' ], true ) ) { // phpcs:ignore
 			$existing_data = get_metadata( $this->object_type, $object_id, 'slim_seo', true ) ?: [];
 			$data          = array_intersect_key( $data, $this->quick_edit );
 			$data          = array_merge( $existing_data, $data );
