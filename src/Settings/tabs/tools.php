@@ -35,6 +35,17 @@
 		</div>
 	</div>
 </div>
+<div class="ef-control">
+	<div class="ef-control__label">
+		<label for="ss-ai-site-context"><?php esc_html_e( 'Site context', 'slim-seo' ); ?></label>
+	</div>
+	<div class="ef-control__input">
+		<textarea name="slim_seo[ai_site_context]" id="ss-ai-site-context" rows="3"><?php echo esc_textarea( $data['ai_site_context'] ?? '' ); ?></textarea>
+		<p class="description">
+			<?php esc_html_e( 'Briefly describe what your website is about (e.g. products, services, or target audience) so AI generates more relevant meta tags.', 'slim-seo' ); ?>
+		</p>
+	</div>
+</div>
 
 <h3><?php esc_attr_e( 'Bulk Generate with AI', 'slim-seo' ); ?></h3>
 <p><?php esc_html_e( 'Automatically generate meta titles and descriptions for all your post types and taxonomies using AI.', 'slim-seo' ); ?></p>

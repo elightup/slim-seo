@@ -38,6 +38,7 @@ class RestApi {
 
 	public function get_option(): array {
 		$exclude = array_flip( [
+			'ai_site_context',
 			'auto_redirection',
 			'case_sensitive',
 			'enable_404_logs',

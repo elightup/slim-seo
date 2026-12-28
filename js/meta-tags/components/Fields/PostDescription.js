@@ -1,5 +1,5 @@
 import { Control } from "@elightup/form";
-import { select, subscribe, unsubscribe } from "@wordpress/data";
+import { select, subscribe } from "@wordpress/data";
 import { useEffect, useRef, useState } from "@wordpress/element";
 import { __, sprintf } from "@wordpress/i18n";
 import { generateMetaWithAI, isBlockEditor, request } from "../../functions";
@@ -50,9 +50,9 @@ const PostDescription = ( { id, std = '', features, min = 50, max = 160, ...rest
 
 	const refreshPreviewAndPlaceholder = () => {
 		request( 'meta-tags/preview/post-description', { ID: ss.id, text: value, excerpt: excerptRef.current, content: contentRef.current } ).then( response => {
-			setPreview( response.preview );
-			setPlaceholder( response.default );
-		} );
+			setPreview( response?.preview || '' );
+			setPlaceholder( response?.default || '' );
+		} ).catch( () => {} );
 	};
 
 	const handleDescriptionChange = () => {
@@ -102,30 +102,26 @@ const PostDescription = ( { id, std = '', features, min = 50, max = 160, ...rest
 
 	useEffect( () => {
 		if ( isBlockEditor ) {
-			subscribe( handleDescriptionChange );
-		} else {
-			if ( wpExcerpt ) {
-				wpExcerpt.addEventListener( 'input', handleDescriptionChange );
-			}
-			if ( wpContent ) {
-				wpContent.addEventListener( 'input', handleDescriptionChange );
+			return subscribe( handleDescriptionChange );
+		}
 
-				jQuery( document ).on( 'tinymce-editor-init', ( event, editor ) => {
-					if ( editor.id !== 'content' ) {
-						return;
-					}
+		if ( wpExcerpt ) {
+			wpExcerpt.addEventListener( 'input', handleDescriptionChange );
+		}
+		if ( wpContent ) {
+			wpContent.addEventListener( 'input', handleDescriptionChange );
 
-					contentEditor = editor;
-					editor.on( 'input keyup', handleDescriptionChange );
-				} );
-			}
+			jQuery( document ).on( 'tinymce-editor-init', ( event, editor ) => {
+				if ( editor.id !== 'content' ) {
+					return;
+				}
+
+				contentEditor = editor;
+				editor.on( 'input keyup', handleDescriptionChange );
+			} );
 		}
 
 		return () => {
-			if ( isBlockEditor ) {
-				unsubscribe( handleDescriptionChange );
-				return;
-			}
 			if ( wpExcerpt ) {
 				wpExcerpt.removeEventListener( 'input', handleDescriptionChange );
 			}

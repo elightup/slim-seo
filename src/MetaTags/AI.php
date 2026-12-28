@@ -3,6 +3,7 @@ namespace SlimSEO\MetaTags;
 
 use WP_REST_Server;
 use WP_REST_Request;
+use SlimSEO\Helpers\Option;
 use SlimSEO\MetaTags\AiProviders\ProviderInterface;
 use SlimSEO\MetaTags\AiProviders\OpenAI;
 use SlimSEO\MetaTags\AiProviders\Google;
@@ -10,6 +11,8 @@ use SlimSEO\MetaTags\AiProviders\Anthropic;
 use SlimSEO\MetaTags\AiProviders\OpenRouter;
 
 class AI {
+	private const DEFAULT_RETRY_AFTER = 60;
+
 	public function setup(): void {
 		add_action( 'rest_api_init', [ $this, 'register_routes' ] );
 	}
@@ -53,23 +56,20 @@ class AI {
 		$object         = (array) $request->get_param( 'object' );
 		$type           = $request->get_param( 'type' ) === 'description' ? 'description' : 'title';
 		$object_type    = $object['type'] ?? '';
+		$object_id      = (int) ( $object['ID'] ?? 0 );
 
 		if ( 'post' === $object_type ) {
-			$post_id = (int) ( $object['ID'] ?? 0 );
-
-			if ( $post_id <= 0 || ! current_user_can( 'edit_post', $post_id ) ) {
+			if ( $object_id <= 0 || ! current_user_can( 'edit_post', $object_id ) ) {
 				return $this->response( __( 'You are not allowed to generate meta tags for this post.', 'slim-seo' ) );
 			}
 
-			$content = Data::get_post_content( $post_id, $content );
+			$content = Data::get_post_content( $object_id, $content );
 		} elseif ( 'term' === $object_type ) {
-			$term_id = (int) ( $object['ID'] ?? 0 );
-
-			if ( $term_id <= 0 || ! current_user_can( 'edit_term', $term_id ) ) {
+			if ( $object_id <= 0 || ! current_user_can( 'edit_term', $object_id ) ) {
 				return $this->response( __( 'You are not allowed to generate meta tags for this term.', 'slim-seo' ) );
 			}
 
-			$content = Data::get_term_content( $term_id, $content );
+			$content = Data::get_term_content( $object_id, $content );
 		} else {
 			return $this->response( __( 'Invalid object type.', 'slim-seo' ) );
 		}
@@ -92,19 +92,27 @@ class AI {
 			return $this->response( __( 'Title and content are required to generate meta title.', 'slim-seo' ) );
 		}
 
-		return $type === 'description'
-			? $this->generate_description( $content, $previous_value )
-			: $this->generate_title( $content, $previous_value, $title );
+		$object = [
+			'type' => $object_type,
+			'ID'   => $object_id,
+		];
+
+		return 'description' === $type
+			? $this->generate_description( $content, $previous_value, $object )
+			: $this->generate_title( $content, $previous_value, $title, $object );
 	}
 
-	private function generate_title( string $content, string $previous_value, string $title ): array {
-		$prompt = <<<'PROMPT'
+	private function generate_title( string $content, string $previous_value, string $title, array $item ): array {
+		$language_rules = $this->get_language_rules( "$title $content", $item );
+		$prompt         = <<<PROMPT
 You are a professional SEO assistant for WordPress websites.
 
 Your task:
 - Read the title and content
 - Understand the main topic and search intent
-- Write exactly ONE SEO-friendly meta title in the SAME language
+- Write exactly ONE SEO-friendly meta title
+
+{$language_rules}
 
 How to use the provided data:
 - Use the title as a topic hint
@@ -131,27 +139,29 @@ Output rules:
 - No explanations, no extra lines
 PROMPT;
 
+		$prompt  = $this->finalize_prompt( $prompt, 'title', $previous_value, $item );
 		$content =
 			"Title:\n{$title}\n\n" .
 			"Content:\n{$content}";
 
-		// Regenerate (rewrite) logic
 		if ( $previous_value ) {
-			$prompt  .= "\n\n" . $this->get_rewrite_rule();
 			$content .= "\n\nPrevious meta title:\n{$previous_value}";
 		}
 
 		return $this->request( $prompt, $content );
 	}
 
-	private function generate_description( string $content, string $previous_value ): array {
-		$prompt = <<<'PROMPT'
+	private function generate_description( string $content, string $previous_value, array $item ): array {
+		$language_rules = $this->get_language_rules( $content, $item );
+		$prompt         = <<<PROMPT
 You are a professional SEO assistant for WordPress websites.
 
 Your task:
 - Read the provided content
 - Understand the main topic and search intent
-- Write exactly ONE meta description in the SAME language
+- Write exactly ONE meta description
+
+{$language_rules}
 
 Meta description requirements:
 - Clear, natural, and engaging
@@ -171,15 +181,24 @@ Output rules:
 - No explanations, no extra lines
 PROMPT;
 
+		$prompt  = $this->finalize_prompt( $prompt, 'description', $previous_value, $item );
 		$content = "Content:\n{$content}";
 
-		// Regenerate (rewrite) logic
 		if ( $previous_value ) {
-			$prompt  .= "\n\n" . $this->get_rewrite_rule();
 			$content .= "\n\nPrevious meta description:\n{$previous_value}";
 		}
 
 		return $this->request( $prompt, $content );
+	}
+
+	private function finalize_prompt( string $prompt, string $type, string $previous_value, array $item ): string {
+		$parts = array_filter( [
+			$prompt,
+			$this->get_site_context(),
+			$previous_value ? $this->get_rewrite_rule() : '',
+		] );
+
+		return (string) apply_filters( 'slim_seo_ai_prompt', implode( "\n\n", $parts ), $type, $item );
 	}
 
 	private function get_rewrite_rule(): string {
@@ -188,7 +207,66 @@ Rewrite rules:
 - Keep the same meaning and SEO intent
 - Use different wording
 - Do NOT repeat wording from the previous value
+- Follow the language rules above, not the language of the previous value
 RULE;
+	}
+
+	private function get_language_rules( string $text, array $item ): string {
+		$language = $this->get_language( $item );
+
+		// AI models can't reliably tell product names from real text, so detect it here and send only the matching rules.
+		if ( $this->has_real_text( $text ) ) {
+			return <<<RULES
+Language rules:
+- Write in the same language as the provided text, even if it differs from the fallback language
+- Fallback language, only if the text language is unclear: {$language}
+RULES;
+		}
+
+		return <<<RULES
+Language rules:
+- The default output language is {$language}
+- Brand names, product or model names, sizes and codes do not indicate a language: if the provided text has only those, write in {$language}
+- If the provided text has ordinary words in another language, write in that language instead of {$language}
+RULES;
+	}
+
+	private function has_real_text( string $text ): bool {
+		// Scripts without letter case always count. `false` means a multibyte character was cut when limiting the length, so the text is long.
+		if ( 0 !== preg_match( '/\p{Lo}{2}/u', $text ) ) {
+			return true;
+		}
+
+		// Names contain capital letters and codes contain digits, so count words with only lowercase letters. Count each word once, as the content can repeat the title.
+		preg_match_all( '/(?<![\p{L}\p{M}\p{N}])\p{Ll}[\p{Ll}\p{M}]+(?![\p{L}\p{M}\p{N}])/u', $text, $matches );
+
+		return count( array_unique( $matches[0] ) ) >= 3;
+	}
+
+	private function get_language( array $item ): string {
+		$locale = (string) apply_filters( 'slim_seo_ai_language', get_locale(), $item );
+		$name   = function_exists( 'locale_get_display_name' ) ? locale_get_display_name( $locale, 'en' ) : '';
+
+		return $name ?: $locale;
+	}
+
+	private function get_site_context(): string {
+		$site_name    = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+		$tagline      = wp_specialchars_decode( get_bloginfo( 'description' ), ENT_QUOTES );
+		$site_context = Option::get( 'ai_site_context', '' );
+		$lines        = array_filter( [
+			'' !== $site_name ? "Site name: {$site_name}" : '',
+			'' !== $tagline ? "Tagline: {$tagline}" : '',
+			'' !== $site_context ? "About this site:\n{$site_context}" : '',
+		] );
+
+		if ( empty( $lines ) ) {
+			return '';
+		}
+
+		return "Site context (background only):\n"
+			. implode( "\n", $lines ) . "\n"
+			. 'Use this context only to understand the website\'s domain and terminology. Do NOT treat it as facts about the specific item, and do NOT add details from it that are not present in the provided content.';
 	}
 
 	private function request( string $prompt, string $content ): array {
@@ -259,13 +337,14 @@ RULE;
 			return $this->response( sprintf( __( 'Connection error: %s', 'slim-seo' ), $response->get_error_message() ) );
 		}
 
-		$status_code = wp_remote_retrieve_response_code( $response );
+		$status_code = (int) wp_remote_retrieve_response_code( $response );
 		$body        = wp_remote_retrieve_body( $response );
 		$result      = json_decode( $body, true );
+		$result      = is_array( $result ) ? $result : [];
 
 		// Check for API errors
-		if ( $status_code !== 200 ) {
-			return $this->handle_api_error( $status_code, $result );
+		if ( 200 !== $status_code ) {
+			return $this->handle_api_error( $status_code, $result, $response );
 		}
 
 		// Parse response using provider
@@ -277,22 +356,47 @@ RULE;
 		return $this->response( trim( $text ), 'success' );
 	}
 
-	private function handle_api_error( int $status_code, array $result ): array {
-		$error_message = $result['error']['message'] ?? $result['error'] ?? __( 'Unknown error', 'slim-seo' );
-
+	private function handle_api_error( int $status_code, array $result, array $response ): array {
 		switch ( $status_code ) {
 			case 401:
 				return $this->response( __( 'Invalid API Key. Please check your settings.', 'slim-seo' ) );
 			case 429:
-				return $this->response( __( 'Rate limit exceeded. Please try again later.', 'slim-seo' ) );
+				return $this->response( __( 'Rate limit exceeded. Please try again later.', 'slim-seo' ) ) + [
+					'rate_limited' => true,
+					'retry_after'  => $this->get_retry_after( $response, $result ),
+				];
 			case 500:
 			case 502:
 			case 503:
 				return $this->response( __( 'AI server is currently overloaded. Please wait a moment.', 'slim-seo' ) );
 			default:
+				$error_message = $result['error']['message'] ?? $result['error'] ?? __( 'Unknown error', 'slim-seo' );
+				$error_message = is_string( $error_message ) ? $error_message : __( 'Unknown error', 'slim-seo' );
 				// translators: %1$s: HTTP status code, %2$s: Error message.
 				return $this->response( sprintf( __( 'API error (%1$s): %2$s', 'slim-seo' ), $status_code, $error_message ) );
 		}
+	}
+
+	private function get_retry_after( array $response, array $result ): int {
+		// The header is an array when the response contains it more than once.
+		$header = (string) current( (array) wp_remote_retrieve_header( $response, 'retry-after' ) );
+
+		if ( is_numeric( $header ) ) {
+			return max( 1, (int) ceil( (float) $header ) );
+		}
+
+		$timestamp = strtotime( $header );
+		if ( $timestamp ) {
+			return max( 1, $timestamp - time() );
+		}
+
+		foreach ( (array) ( $result['error']['details'] ?? [] ) as $detail ) {
+			if ( ! empty( $detail['retryDelay'] ) ) {
+				return max( 1, (int) ceil( (float) $detail['retryDelay'] ) );
+			}
+		}
+
+		return self::DEFAULT_RETRY_AFTER;
 	}
 
 	private function response( string $message, string $status = 'error' ): array {
