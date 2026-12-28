@@ -54,23 +54,20 @@ class AI {
 		$object         = (array) $request->get_param( 'object' );
 		$type           = $request->get_param( 'type' ) === 'description' ? 'description' : 'title';
 		$object_type    = $object['type'] ?? '';
+		$object_id      = (int) ( $object['ID'] ?? 0 );
 
 		if ( 'post' === $object_type ) {
-			$post_id = (int) ( $object['ID'] ?? 0 );
-
-			if ( $post_id <= 0 || ! current_user_can( 'edit_post', $post_id ) ) {
+			if ( $object_id <= 0 || ! current_user_can( 'edit_post', $object_id ) ) {
 				return $this->response( __( 'You are not allowed to generate meta tags for this post.', 'slim-seo' ) );
 			}
 
-			$content = Data::get_post_content( $post_id, $content );
+			$content = Data::get_post_content( $object_id, $content );
 		} elseif ( 'term' === $object_type ) {
-			$term_id = (int) ( $object['ID'] ?? 0 );
-
-			if ( $term_id <= 0 || ! current_user_can( 'edit_term', $term_id ) ) {
+			if ( $object_id <= 0 || ! current_user_can( 'edit_term', $object_id ) ) {
 				return $this->response( __( 'You are not allowed to generate meta tags for this term.', 'slim-seo' ) );
 			}
 
-			$content = Data::get_term_content( $term_id, $content );
+			$content = Data::get_term_content( $object_id, $content );
 		} else {
 			return $this->response( __( 'Invalid object type.', 'slim-seo' ) );
 		}
@@ -95,7 +92,7 @@ class AI {
 
 		$object = [
 			'type' => $object_type,
-			'ID'   => 'post' === $object_type ? $post_id : $term_id,
+			'ID'   => $object_id,
 		];
 
 		return 'description' === $type
@@ -103,8 +100,8 @@ class AI {
 			: $this->generate_title( $content, $previous_value, $title, $object );
 	}
 
-	private function generate_title( string $content, string $previous_value, string $title, array $object ): array {
-		$language_rules = $this->get_language_rules( "$title $content", $object );
+	private function generate_title( string $content, string $previous_value, string $title, array $item ): array {
+		$language_rules = $this->get_language_rules( "$title $content", $item );
 		$prompt         = <<<PROMPT
 You are a professional SEO assistant for WordPress websites.
 
@@ -140,7 +137,7 @@ Output rules:
 - No explanations, no extra lines
 PROMPT;
 
-		$prompt  = $this->finalize_prompt( $prompt, 'title', $previous_value, $object );
+		$prompt  = $this->finalize_prompt( $prompt, 'title', $previous_value, $item );
 		$content =
 			"Title:\n{$title}\n\n" .
 			"Content:\n{$content}";
@@ -152,8 +149,8 @@ PROMPT;
 		return $this->request( $prompt, $content );
 	}
 
-	private function generate_description( string $content, string $previous_value, array $object ): array {
-		$language_rules = $this->get_language_rules( $content, $object );
+	private function generate_description( string $content, string $previous_value, array $item ): array {
+		$language_rules = $this->get_language_rules( $content, $item );
 		$prompt         = <<<PROMPT
 You are a professional SEO assistant for WordPress websites.
 
@@ -182,7 +179,7 @@ Output rules:
 - No explanations, no extra lines
 PROMPT;
 
-		$prompt  = $this->finalize_prompt( $prompt, 'description', $previous_value, $object );
+		$prompt  = $this->finalize_prompt( $prompt, 'description', $previous_value, $item );
 		$content = "Content:\n{$content}";
 
 		if ( $previous_value ) {
@@ -192,14 +189,14 @@ PROMPT;
 		return $this->request( $prompt, $content );
 	}
 
-	private function finalize_prompt( string $prompt, string $type, string $previous_value, array $object ): string {
+	private function finalize_prompt( string $prompt, string $type, string $previous_value, array $item ): string {
 		$parts = array_filter( [
 			$prompt,
 			$this->get_site_context(),
 			$previous_value ? $this->get_rewrite_rule() : '',
 		] );
 
-		return (string) apply_filters( 'slim_seo_ai_prompt', implode( "\n\n", $parts ), $type, $object );
+		return (string) apply_filters( 'slim_seo_ai_prompt', implode( "\n\n", $parts ), $type, $item );
 	}
 
 	private function get_rewrite_rule(): string {
@@ -212,8 +209,8 @@ Rewrite rules:
 RULE;
 	}
 
-	private function get_language_rules( string $text, array $object ): string {
-		$language = $this->get_language( $object );
+	private function get_language_rules( string $text, array $item ): string {
+		$language = $this->get_language( $item );
 
 		// AI models can't reliably tell product names from real text, so detect it here and send only the matching rules.
 		if ( $this->has_real_text( $text ) ) {
@@ -238,18 +235,17 @@ RULES;
 			return true;
 		}
 
-		// Names are capitalized and codes contain digits, so count lowercase words. Count each word once, as the content can repeat the title.
-		preg_match_all( '/(?<![\p{L}\p{M}\p{N}])\p{Ll}[\p{L}\p{M}]+/u', $text, $matches );
+		// Names contain capital letters and codes contain digits, so count words with only lowercase letters. Count each word once, as the content can repeat the title.
+		preg_match_all( '/(?<![\p{L}\p{M}\p{N}])\p{Ll}[\p{Ll}\p{M}]+(?![\p{L}\p{M}\p{N}])/u', $text, $matches );
 
 		return count( array_unique( $matches[0] ) ) >= 3;
 	}
 
-	private function get_language( array $object ): string {
-		$locale = (string) apply_filters( 'slim_seo_ai_language', get_locale(), $object );
+	private function get_language( array $item ): string {
+		$locale = (string) apply_filters( 'slim_seo_ai_language', get_locale(), $item );
+		$name   = function_exists( 'locale_get_display_name' ) ? locale_get_display_name( $locale, 'en' ) : '';
 
-		return function_exists( 'locale_get_display_name' )
-			? locale_get_display_name( $locale, 'en' )
-			: $locale;
+		return $name ?: $locale;
 	}
 
 	private function get_site_context(): string {

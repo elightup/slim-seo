@@ -179,10 +179,10 @@ class Polylang {
 		return 0;
 	}
 
-	public function get_ai_language( string $locale, array $object ): string {
-		$object_locale = 'post' === $object['type']
-			? pll_get_post_language( $object['ID'], 'locale' )
-			: pll_get_term_language( $object['ID'], 'locale' );
+	public function get_ai_language( string $locale, array $item ): string {
+		$object_locale = 'post' === $item['type']
+			? pll_get_post_language( $item['ID'], 'locale' )
+			: pll_get_term_language( $item['ID'], 'locale' );
 
 		return $object_locale ?: $locale;
 	}

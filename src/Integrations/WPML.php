@@ -183,14 +183,14 @@ class WPML {
 		return has_term( $translated, $taxonomy, $post_id ) ? $translated : 0;
 	}
 
-	public function get_ai_language( string $locale, array $object ): string {
-		if ( 'post' === $object['type'] ) {
-			$element_id   = $object['ID'];
-			$element_type = get_post_type( $object['ID'] );
+	public function get_ai_language( string $locale, array $item ): string {
+		if ( 'post' === $item['type'] ) {
+			$element_id   = $item['ID'];
+			$element_type = get_post_type( $item['ID'] );
 		} else {
-			$term         = get_term( $object['ID'] );
-			$element_id   = $term instanceof WP_Term ? $term->term_taxonomy_id : 0;
-			$element_type = $term instanceof WP_Term ? $term->taxonomy : '';
+			$term         = get_term( $item['ID'] );
+			$element_id   = $term->term_taxonomy_id ?? 0;
+			$element_type = $term->taxonomy ?? '';
 		}
 
 		$language_code = apply_filters( 'wpml_element_language_code', null, [
