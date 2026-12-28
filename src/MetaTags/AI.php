@@ -285,13 +285,10 @@ RULE;
 			case 401:
 				return $this->response( __( 'Invalid API Key. Please check your settings.', 'slim-seo' ) );
 			case 429:
-				return array_merge(
-					$this->response( __( 'Rate limit exceeded. Please try again later.', 'slim-seo' ) ),
-					[
-						'rate_limited' => true,
-						'retry_after'  => $this->get_retry_after( $response, $result ),
-					]
-				);
+				return $this->response( __( 'Rate limit exceeded. Please try again later.', 'slim-seo' ) ) + [
+					'rate_limited' => true,
+					'retry_after'  => $this->get_retry_after( $response, $result ),
+				];
 			case 500:
 			case 502:
 			case 503:
@@ -305,20 +302,16 @@ RULE;
 	}
 
 	private function get_retry_after( array $response, array $result ): int {
-		$header = wp_remote_retrieve_header( $response, 'retry-after' );
-		$header = is_array( $header ) ? ( $header[0] ?? '' ) : $header;
-		$header = trim( (string) $header );
+		// The header is an array when the response contains it more than once.
+		$header = (string) current( (array) wp_remote_retrieve_header( $response, 'retry-after' ) );
 
-		if ( '' !== $header ) {
-			if ( is_numeric( $header ) ) {
-				return max( 1, (int) ceil( (float) $header ) );
-			}
+		if ( is_numeric( $header ) ) {
+			return max( 1, (int) ceil( (float) $header ) );
+		}
 
-			$timestamp = strtotime( $header );
-
-			if ( false !== $timestamp ) {
-				return max( 1, $timestamp - time() );
-			}
+		$timestamp = strtotime( $header );
+		if ( $timestamp ) {
+			return max( 1, $timestamp - time() );
 		}
 
 		foreach ( (array) ( $result['error']['details'] ?? [] ) as $detail ) {
