@@ -4,6 +4,49 @@ namespace SlimSEO\MetaTags;
 use SlimSEO\Helpers\Option;
 
 class OpenGraph {
+	private const LOCALE_MAP = [
+		'af'  => 'af_ZA',
+		'am'  => 'am_ET',
+		'ar'  => 'ar_AR',
+		'as'  => 'as_IN',
+		'az'  => 'az_AZ',
+		'ca'  => 'ca_ES',
+		'cy'  => 'cy_GB',
+		'el'  => 'el_GR',
+		'eo'  => 'eo_EO',
+		'et'  => 'et_EE',
+		'eu'  => 'eu_ES',
+		'fi'  => 'fi_FI',
+		'fy'  => 'fy_NL',
+		'gu'  => 'gu_IN',
+		'hr'  => 'hr_HR',
+		'hy'  => 'hy_AM',
+		'ja'  => 'ja_JP',
+		'kk'  => 'kk_KZ',
+		'km'  => 'km_KH',
+		'kn'  => 'kn_IN',
+		'lo'  => 'lo_LA',
+		'lv'  => 'lv_LV',
+		'mn'  => 'mn_MN',
+		'mr'  => 'mr_IN',
+		'ps'  => 'ps_AF',
+		'sq'  => 'sq_AL',
+		'sw'  => 'sw_KE',
+		'te'  => 'te_IN',
+		'th'  => 'th_TH',
+		'tl'  => 'tl_PH',
+		'uk'  => 'uk_UA',
+		'ur'  => 'ur_PK',
+		'vi'  => 'vi_VN',
+		'bel' => 'be_BY',
+		'ceb' => 'cx_PH',
+		'ckb' => 'cb_IQ',
+		'kir' => 'ky_KG',
+		'kmr' => 'ku_TR',
+		'szl' => 'sz_PL',
+		'yor' => 'yo_NG',
+	];
+
 	private $title;
 	private $description;
 	private $url;
@@ -98,7 +141,9 @@ class OpenGraph {
 	}
 
 	private function get_locale(): string {
-		return get_locale();
+		$locale = get_locale();
+
+		return self::LOCALE_MAP[ $locale ] ?? $locale;
 	}
 
 	private function get_site_name(): string {

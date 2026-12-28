@@ -185,6 +185,10 @@ Please report security bugs found in the source code of the Slim SEO plugin thro
 
 == Changelog ==
 
+= Unreleased =
+
+- Fix missing region code in `og:locale` for WordPress locales without a region
+
 = 4.11.8 - 2026-12-08 =
 
 - Fix primary term not synced and translated for translated posts in WPML and Polylang (#306)
