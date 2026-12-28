@@ -37,8 +37,10 @@ abstract class Base {
 		add_action( "wp_ajax_ss_quick_edit_{$this->object_type}", [ $this, 'get_quick_edit_data' ] );
 
 		// Bulk edit.
-		add_action( 'bulk_edit_custom_box', [ $this, 'output_bulk_edit_fields' ] );
-		add_action( 'bulk_edit_posts', [ $this, 'save_bulk_edit' ], 10, 2 );
+		if ( 'post' === $this->object_type ) {
+			add_action( 'bulk_edit_custom_box', [ $this, 'output_bulk_edit_fields' ] );
+			add_action( 'bulk_edit_posts', [ $this, 'save_bulk_edit' ], 10, 2 );
+		}
 	}
 
 	public function enqueue() {
