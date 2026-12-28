@@ -1,3 +1,7 @@
+### Unreleased
+
+- Fix bulk editing posts changing the noindex setting of terms with the same IDs
+
 ### 4.11.8 - 2026-12-08
 
 - Fix primary term not synced and translated for translated posts in WPML and Polylang (#306)
