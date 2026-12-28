@@ -1,6 +1,7 @@
 ### Unreleased
 
 - Fix bulk editing posts changing the noindex setting of terms with the same IDs
+- Fix missing region code in `og:locale` for some languages, e.g. `vi_VN` instead of `vi`. The `slim_seo_open_graph_locale` filter now receives the value with the region code.
 
 ### 4.11.8 - 2026-12-08
 

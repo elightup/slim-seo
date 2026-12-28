@@ -1,5 +1,5 @@
 import { Control } from "@elightup/form";
-import { select, subscribe, unsubscribe } from "@wordpress/data";
+import { select, subscribe } from "@wordpress/data";
 import { useEffect, useRef, useState } from "@wordpress/element";
 import { __, sprintf } from "@wordpress/i18n";
 import { generateMetaWithAI, isBlockEditor, request } from "../../functions";
@@ -50,9 +50,9 @@ const PostTitle = ( { id, std = '', features, max = 60, ...rest } ) => {
 
 	const refreshPreviewAndPlaceholder = () => {
 		request( 'meta-tags/preview/post-title', { ID: ss.id, text: value, title: titleRef.current } ).then( response => {
-			setPreview( response.preview );
-			setPlaceholder( response.default );
-		} );
+			setPreview( response?.preview || '' );
+			setPlaceholder( response?.default || '' );
+		} ).catch( () => {} );
 	};
 
 	const handleTitleChange = () => {
@@ -100,26 +100,24 @@ const PostTitle = ( { id, std = '', features, max = 60, ...rest } ) => {
 	// Listen for title changes.
 	useEffect( () => {
 		if ( isBlockEditor ) {
-			subscribe( handleTitleChange );
-		} else {
-			if ( wpTitle ) {
-				wpTitle.addEventListener( 'input', handleTitleChange );
-			}
+			return subscribe( handleTitleChange );
+		}
 
-			if ( wpContent ) {
-				jQuery( document ).on( 'tinymce-editor-init', ( event, editor ) => {
-					if ( editor.id !== 'content' ) {
-						return;
-					}
-					contentEditor = editor;
-				} );
-			}
+		if ( wpTitle ) {
+			wpTitle.addEventListener( 'input', handleTitleChange );
+		}
+
+		if ( wpContent ) {
+			jQuery( document ).on( 'tinymce-editor-init', ( event, editor ) => {
+				if ( editor.id !== 'content' ) {
+					return;
+				}
+				contentEditor = editor;
+			} );
 		}
 
 		return () => {
-			if ( isBlockEditor ) {
-				unsubscribe( handleTitleChange );
-			} else if ( wpTitle ) {
+			if ( wpTitle ) {
 				wpTitle.removeEventListener( 'input', handleTitleChange );
 			}
 		};
